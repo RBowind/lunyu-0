@@ -21,9 +21,9 @@ const lines = (p) => read(p).split("\n").map((t, i) => ({ n: i + 1, t }));
 // 1 术语：禁用叫法不得出现在正文与可见文案。术语表自身的表格行除外。
 const TERMS = /角色|人物|\bAI\b|\bbot\b|点数|积分|用户/;
 const TOKEN_WORD = /\btoken\b/i;
-const TOKEN_OK = /token 文件|设计 token|tokens\.(css|json)|设计稿的 token/i;
+const TOKEN_OK = /token 文件|设计 token|产品层 token|品牌层 token|tokens\.(css|json)/i;
 const TOPUP = /充值/;
-const TOPUP_OK = /没有充值|不做充值|不设充值|充值与其他付费/;
+const TOPUP_OK = /没有充值|不做充值|不设充值|不走充值|不存在充值|无充值|充值与其他付费/;
 const isTableRow = (s) => /^\s*\|/.test(s);
 
 {
@@ -50,12 +50,12 @@ const isTableRow = (s) => /^\s*\|/.test(s);
   hits.length ? fail("术语", hits) : pass("术语");
 }
 
-// 2 口径：智者总数只有 52。文档里的表格行可以记录历史冲突，画面里不许出现。
+// 2 口径：智者总数只有 52。需求文档只写现值，历史冲突只许出现在决策记录与偏离表里。
 {
   const hits = [];
-  for (const f of readdirSync("docs").filter((f) => f.endsWith(".md")).map((f) => join("docs", f))) {
+  {
+    const f = "docs/prd.md";
     for (const { n, t } of lines(f)) {
-      if (isTableRow(t)) continue;
       if (/48 位|43 位/.test(t)) hits.push(f + ":" + n + " " + t.trim());
     }
   }

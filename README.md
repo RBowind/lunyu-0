@@ -5,7 +5,8 @@
 ## 目录
 
 ```
-docs/prd.md          产品需求：定位、角色、术语、范围、三屏需求、额度、口径决策
+docs/prd.md          产品需求：定位、使用者、术语、范围、三屏需求、额度、口径
+docs/decisions.md    决策记录：为什么取这个值、否掉了什么、后果
 docs/DEVIATIONS.md   对团队基线的偏离与偿还计划
 design/screens.md    十八个画面与组件库的清单
 design/source/       从 Open Design 导出的设计源（只读，勿手改）
