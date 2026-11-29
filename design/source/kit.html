@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>论鱼 组件库</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+  .kit { max-width: 1080px; margin: 0 auto; padding: 48px 32px 96px; display: flex; flex-direction: column; gap: 56px; }
+  .kit-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; border-bottom: 1px solid var(--color-line); padding-bottom: 20px; }
+  .kit-head h1 { font-size: var(--text-display-1); line-height: var(--leading-display-1); font-weight: var(--weight-bold); margin: 0; letter-spacing: -0.02em; }
+  .kit-head p { margin: 0; font-size: var(--text-body-2); color: var(--color-ink-muted); }
+  .kit-section { display: flex; flex-direction: column; gap: 20px; }
+  .kit-section > h2 { font-size: var(--text-title-1); line-height: var(--leading-title-1); font-weight: var(--weight-semibold); margin: 0; display: flex; align-items: baseline; gap: 12px; }
+  .kit-section > h2 span { font-size: var(--text-caption); color: var(--color-ink-muted); font-weight: var(--weight-regular); font-family: var(--font-mono); }
+  .kit-note { font-size: var(--text-caption); line-height: var(--leading-caption); color: var(--color-ink-muted); margin: 0; max-width: 60em; }
+  .grid-auto { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+  .swatch { border: 1px solid var(--color-line); border-radius: var(--radius-control); overflow: hidden; background: var(--color-surface); }
+  .swatch i { display: block; height: 64px; }
+  .swatch div { padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+  .swatch b { font-size: var(--text-caption); font-weight: var(--weight-semibold); }
+  .swatch code { font-family: var(--font-mono); font-size: var(--text-micro); color: var(--color-ink-muted); }
+  .type-row { display: flex; align-items: baseline; gap: 20px; border-bottom: 1px solid var(--color-line); padding: 12px 0; }
+  .type-row code { font-family: var(--font-mono); font-size: var(--text-micro); color: var(--color-ink-muted); min-width: 130px; }
+  .space-row { display: flex; align-items: center; gap: 16px; }
+  .space-row code { font-family: var(--font-mono); font-size: var(--text-micro); color: var(--color-ink-muted); min-width: 90px; }
+  .space-bar { height: 12px; border-radius: 2px; background: var(--color-accent-2); opacity: 0.5; }
+  .demo { border: 1px dashed var(--color-line); border-radius: var(--radius-control); padding: 20px; display: flex; flex-direction: column; gap: 16px; background: var(--color-bg); }
+  .demo-label { font-family: var(--font-mono); font-size: var(--text-micro); color: var(--color-ink-muted); letter-spacing: 0.04em; }
+  .radius-box { display: flex; gap: 16px; flex-wrap: wrap; }
+  .radius-box > div { width: 96px; height: 72px; background: var(--color-surface); border: 1px solid var(--color-line); display: flex; align-items: center; justify-content: center; font-family: var(--font-mono); font-size: var(--text-micro); color: var(--color-ink-muted); }
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .frame-inline { width: 390px; height: 640px; border: 1px solid var(--color-line); border-radius: var(--radius-card); overflow: hidden; position: relative; display: flex; flex-direction: column; background: var(--color-bg); }
+</style>
+</head>
+<body>
+<div class="kit">
+
+  <header class="kit-head">
+    <div class="stack stack-2">
+      <h1>论鱼 组件库</h1>
+      <p>产品层设计 token 与组件状态矩阵。品牌层来自 Open Design 的 lunyu-chat 设计系统。</p>
+    </div>
+    <p class="micro">lunyu-0 · v1</p>
+  </header>
+
+  <section class="kit-section">
+    <h2>颜色 <span>七色封闭集合 + 派生</span></h2>
+    <p class="kit-note">界面上出现的每一个颜色都来自下面这七色或它们的派生。只有两个信号色相：红表示危险与主行动，蓝表示智者与信息。成功态用墨色加对勾图形表达，不引入绿色。</p>
+    <div class="grid-auto">
+      <div class="swatch"><i style="background:var(--color-bg)"></i><div><b>宣纸白</b><code>--color-bg #fafaf7</code></div></div>
+      <div class="swatch"><i style="background:var(--color-surface)"></i><div><b>卡片白</b><code>--color-surface #ffffff</code></div></div>
+      <div class="swatch"><i style="background:var(--color-ink)"></i><div><b>墨</b><code>--color-ink #151515</code></div></div>
+      <div class="swatch"><i style="background:var(--color-ink-muted)"></i><div><b>次级墨</b><code>--color-ink-muted #77736b</code></div></div>
+      <div class="swatch"><i style="background:var(--color-line)"></i><div><b>纸边</b><code>--color-line #e6e2da</code></div></div>
+      <div class="swatch"><i style="background:var(--color-accent)"></i><div><b>论鱼红</b><code>--color-accent #e60012</code></div></div>
+      <div class="swatch"><i style="background:var(--color-accent-2)"></i><div><b>论鱼蓝</b><code>--color-accent-2 #036eb8</code></div></div>
+      <div class="swatch"><i style="background:var(--gradient-brand)"></i><div><b>品牌渐变</b><code>--gradient-brand</code></div></div>
+    </div>
+  </section>
+
+  <section class="kit-section">
+    <h2>字体 <span>八档，行高固定</span></h2>
+    <div>
+      <div class="type-row"><code>--text-display-1 / 32</code><div style="font-size:32px;line-height:40px;font-weight:700">把最伟大的头脑请到同一张桌前</div></div>
+      <div class="type-row"><code>--text-display-2 / 28</code><div style="font-size:28px;line-height:36px;font-weight:700">答案若鱼浮现</div></div>
+      <div class="type-row"><code>--text-title-1 / 24</code><div style="font-size:24px;line-height:32px;font-weight:600">濠梁之辩</div></div>
+      <div class="type-row"><code>--text-title-2 / 20</code><div style="font-size:20px;line-height:28px;font-weight:600">今天想和谁论见</div></div>
+      <div class="type-row"><code>--text-body-1 / 17</code><div style="font-size:17px;line-height:26px">子非鱼，安知鱼之乐。视角越多，答案越清楚。</div></div>
+      <div class="type-row"><code>--text-body-2 / 15</code><div style="font-size:15px;line-height:24px">一对一深聊用来想清楚，多智者群聊用来看全面。</div></div>
+      <div class="type-row"><code>--text-caption / 13</code><div style="font-size:13px;line-height:20px;color:var(--color-ink-muted)">前 551 — 前 479 · 儒家</div></div>
+      <div class="type-row" style="border-bottom:0"><code>--text-micro / 11</code><div style="font-size:11px;line-height:16px;color:var(--color-ink-muted)">余 128 鱼元</div></div>
+    </div>
+  </section>
+
+  <section class="kit-section">
+    <h2>间距 <span>4 基线，八档常用</span></h2>
+    <div class="stack stack-3">
+      <div class="space-row"><code>--space-1 4</code><div class="space-bar" style="width:4px"></div></div>
+      <div class="space-row"><code>--space-2 8</code><div class="space-bar" style="width:8px"></div></div>
+      <div class="space-row"><code>--space-3 12</code><div class="space-bar" style="width:12px"></div></div>
+      <div class="space-row"><code>--space-4 16</code><div class="space-bar" style="width:16px"></div></div>
+      <div class="space-row"><code>--space-6 24</code><div class="space-bar" style="width:24px"></div></div>
+      <div class="space-row"><code>--space-8 32</code><div class="space-bar" style="width:32px"></div></div>
+      <div class="space-row"><code>--space-12 48</code><div class="space-bar" style="width:48px"></div></div>
+      <div class="space-row"><code>--space-16 64</code><div class="space-bar" style="width:64px"></div></div>
+    </div>
+  </section>
+
+  <section class="kit-section">
+    <h2>圆角与描边 <span>四档 + 胶囊</span></h2>
+    <div class="radius-box">
+      <div style="border-radius:8px">chip 8</div>
+      <div style="border-radius:12px">control 12</div>
+      <div style="border-radius:18px">card 18</div>
+      <div style="border-radius:24px 24px 0 0">sheet 24</div>
+      <div style="border-radius:9999px">pill</div>
+    </div>
+    <p class="kit-note">内容卡片只用 1px 纸边描边，不用阴影。浮层才允许阴影，共两档：抽屉与对话框。</p>
+  </section>
+
+  <section class="kit-section">
+    <h2>按钮 <span>八种状态</span></h2>
+    <div class="demo">
+      <div class="demo-label">btn-primary — 默认 / 渐变 / 悬停 / 按下 / 禁用 / 载入</div>
+      <div class="row" style="flex-wrap:wrap">
+        <button class="btn btn-primary">开启论见</button>
+        <button class="btn btn-primary is-gradient">开启论见</button>
+        <button class="btn btn-primary" style="background:var(--color-accent-hover)">悬停</button>
+        <button class="btn btn-primary" style="transform:scale(.985)">按下</button>
+        <button class="btn btn-primary" disabled>鱼元不足</button>
+        <button class="btn btn-primary is-loading">开启论见</button>
+      </div>
+      <div class="demo-label">btn-compact / btn-text</div>
+      <div class="row" style="flex-wrap:wrap">
+        <button class="btn btn-compact">换一批</button>
+        <button class="btn btn-compact" style="background:var(--color-ink-04)">悬停</button>
+        <button class="btn btn-text">查看全部 52 位</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="kit-section">
+    <h2>智者条目 <span>肖像 80 / 姓名 20 蓝 / 生卒 13 灰</span></h2>
+    <div class="card">
+      <div class="sage-grid">
+        <div class="sage">
+          <div class="portrait portrait-sage"><span><em>孔</em></span></div>
+          <p class="sage-name">孔子</p>
+          <span class="sage-years">前 551 — 前 479</span>
+          <p class="sage-role">儒家创始人，以问答立教</p>
+        </div>
+        <div class="sage">
+          <div class="portrait portrait-sage"><span><em>苏</em></span></div>
+          <p class="sage-name">苏格拉底</p>
+          <span class="sage-years">前 469 — 前 399</span>
+          <p class="sage-role">以追问逼出定义</p>
+        </div>
+        <div class="sage">
+          <div class="portrait portrait-sage is-muted"><span><em>庄</em></span></div>
+          <p class="sage-name">庄子</p>
+          <span class="sage-years">前 369 — 前 286</span>
+          <p class="sage-role">肖像缺失时的降级</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="kit-section">
+    <h2>对话 <span>智者气泡 / 使用者气泡 / 流式 / 正在输入</span></h2>
+    <div class="card">
+      <div class="thread">
+        <div class="turn">
+          <div class="portrait portrait-bubble"><span><em>孔</em></span></div>
+          <div class="turn-main">
+            <div class="turn-head"><span class="turn-name">孔子</span><span class="turn-time">14:02</span></div>
+            <div class="bubble bubble-sage"><p>你问「怎样才算想清楚一件事」。先别急着答，说说你上一次改主意，是因为听到了什么。</p></div>
+          </div>
+        </div>
+        <div class="turn is-user">
+          <div class="portrait portrait-bubble"><span><em>我</em></span></div>
+          <div class="turn-main">
+            <div class="turn-head"><span class="turn-name">我</span><span class="turn-time">14:03</span></div>
+            <div class="bubble bubble-user"><p>因为有人指出我的前提是错的。</p></div>
+          </div>
+        </div>
+        <div class="turn">
+          <div class="portrait portrait-bubble"><span><em>孔</em></span></div>
+          <div class="turn-main">
+            <div class="turn-head"><span class="turn-name">孔子</span><span class="turn-time">14:03</span></div>
+            <div class="bubble bubble-sage"><p>那就从这个前提开始拆。<span class="caret"></span></p></div>
+          </div>
+        </div>
+        <div class="turn">
+          <div class="portrait portrait-bubble"><span><em>苏</em></span></div>
+          <div class="turn-main">
+            <div class="turn-head"><span class="turn-name">苏格拉底</span><span class="turn-time">14:03</span></div>
+            <div class="bubble bubble-sage"><span class="typing"><i></i><i></i><i></i></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="kit-section">
+    <h2>输入区 <span>默认 / 聚焦 / 空 / 错误</span></h2>
+    <div class="two-col">
+      <div class="demo">
+        <div class="demo-label">默认</div>
+        <div class="composer" style="padding:0;border:0;background:transparent">
+          <div class="composer-field is-placeholder">问点什么</div>
+          <button class="composer-send is-idle"><span class="chevron is-right" style="transform:rotate(-45deg)"></span></button>
+        </div>
+        <div class="demo-label">有内容</div>
+        <div class="composer" style="padding:0;border:0;background:transparent">
+          <div class="composer-field">子非鱼，安知鱼之乐？</div>
+          <button class="composer-send"><span class="chevron is-right" style="transform:rotate(-45deg)"></span></button>
+        </div>
+        <div class="demo-label">错误</div>
+        <div class="composer" style="padding:0;border:0;background:transparent">
+          <div class="composer-field is-error">这条消息没发出去</div>
+          <button class="composer-send is-stop"></button>
+        </div>
+      </div>
+      <div class="demo">
+        <div class="demo-label">加载中可中断</div>
+        <div class="composer" style="padding:0;border:0;background:transparent">
+          <div class="composer-field is-placeholder">正在论见…</div>
+          <button class="composer-send is-stop" style="background:var(--color-ink)"></button>
+        </div>
+        <div class="demo-label">标签</div>
+        <div class="row" style="flex-wrap:wrap">
+          <span class="chip">儒家</span>
+          <span class="chip is-info">智者</span>
+          <span class="chip is-accent">余 3 次</span>
+          <span class="chip is-solid">同席 4 位</span>
+          <span class="balance">鱼元 <b>128</b></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="kit-section">
+    <h2>通知 <span>信息 / 危险 / 横幅</span></h2>
+    <div class="stack stack-3">
+      <div class="notice is-info">
+        <div class="list-main">
+          <p class="notice-title">已按话题匹配阵容</p>
+          <p>五位智者入席。后发言的人看得见前面说过什么。</p>
+        </div>
+      </div>
+      <div class="notice is-danger">
+        <div class="list-main">
+          <p class="notice-title">鱼元余额不足</p>
+          <p>这一轮已经停下，已经写出来的内容不会丢。补额后可以接着聊。</p>
+          <div class="notice-actions">
+            <button class="btn btn-compact">输入兑换码</button>
+            <button class="btn btn-text">稍后再说</button>
+          </div>
+        </div>
+      </div>
+      <div class="banner">
+        <span>游客可试 3 次，登录后保留全部对话</span>
+        <span class="spacer"></span>
+        <button class="btn btn-compact" style="height:28px">登录</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="kit-section">
+    <h2>空态 / 骨架屏</h2>
+    <div class="two-col">
+      <div class="card" style="padding:0">
+        <div class="empty">
+          <div class="empty-mark"><span class="chevron" style="transform:rotate(135deg)"></span></div>
+          <p class="empty-title">还没有论见记录</p>
+          <p class="empty-text">选一位智者，从一个你一直没想清的问题开始。</p>
+          <button class="btn btn-compact">去看智者</button>
+        </div>
+      </div>
+      <div class="card stack stack-3">
+        <div class="row" style="gap:12px">
+          <div class="skeleton" style="width:32px;height:32px;border-radius:9999px"></div>
+          <div class="stack stack-2 grow">
+            <div class="skeleton skeleton-line w-40"></div>
+            <div class="skeleton skeleton-line"></div>
+            <div class="skeleton skeleton-line w-60"></div>
+          </div>
+        </div>
+        <div class="skeleton skeleton-card"></div>
+        <div class="skeleton skeleton-card" style="height:56px"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="kit-section">
+    <h2>浮层 <span>抽屉 / 对话框 / Toast</span></h2>
+    <div class="two-col">
+      <div class="frame-inline" style="height:420px">
+        <div class="backdrop" style="background:rgba(21,21,21,0.32)"></div>
+        <div class="sheet" style="border-radius:var(--radius-sheet) var(--radius-sheet) 0 0">
+          <div class="sheet-handle"></div>
+          <p class="sheet-title">补充鱼元</p>
+          <p class="body-2" style="color:var(--color-ink-muted);margin:0">输入兑换码，或使用邀请码加入同桌。</p>
+          <div class="composer-field is-placeholder" style="margin-top:12px">兑换码</div>
+          <button class="btn btn-primary btn-block">兑换</button>
+        </div>
+      </div>
+      <div class="frame-inline" style="height:420px">
+        <div class="backdrop" style="background:rgba(21,21,21,0.32);z-index:39"></div>
+        <div class="dialog">
+          <p class="h3">结束这场论见？</p>
+          <p class="body-2" style="color:var(--color-ink-muted);margin:0">对话会留在「我的记录」里，可以随时继续。</p>
+          <div class="row" style="justify-content:flex-end;gap:8px;margin-top:8px">
+            <button class="btn btn-text" style="color:var(--color-ink-muted)">继续</button>
+            <button class="btn btn-compact" style="border-color:var(--color-accent);color:var(--color-accent)">结束</button>
+          </div>
+        </div>
+        <div class="toast" style="bottom:24px">已复制分享卡</div>
+      </div>
+    </div>
+  </section>
+
+</div>
+</body>
+</html>

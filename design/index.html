@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>论鱼 设计稿</title>
+<style>
+  :root { --ink:#151515; --muted:#77736b; --line:#e6e2da; --bg:#fafaf7; --red:#e60012; --blue:#036eb8; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#efeee9; color:var(--ink); font-family:"PingFang SC","Hiragino Sans GB","Noto Sans SC",system-ui,sans-serif; }
+  header { padding:56px 40px 28px; max-width:1440px; margin:0 auto; }
+  header h1 { font-size:38px; line-height:1.15; margin:0 0 12px; letter-spacing:-0.02em; }
+  header p { margin:0; color:var(--muted); font-size:15px; line-height:1.6; max-width:52em; }
+  header .links { margin-top:18px; display:flex; gap:14px; font-size:14px; }
+  header .links a { color:var(--blue); text-decoration:none; border-bottom:1px solid rgba(3,110,184,.3); padding-bottom:1px; }
+  main { max-width:1440px; margin:0 auto; padding:0 40px 96px; display:flex; flex-direction:column; gap:56px; }
+  section h2 { font-size:22px; margin:0 0 20px; font-weight:600; }
+  .grid { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:20px; }
+  .card { display:flex; flex-direction:column; gap:10px; text-decoration:none; color:inherit; }
+  .card img { width:100%; border:1px solid var(--line); border-radius:16px; background:var(--bg); display:block; }
+  .card span { font-size:12px; color:var(--muted); }
+  .card b { color:var(--ink); font-weight:600; }
+  .card:hover img { border-color:#d8d3c8; }
+  @media (max-width:1100px) { .grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>论鱼 · 首版设计稿</h1>
+  <p>三个屏，每屏六个状态，共十八个画面，加一页组件库。移动基准 390×844，2 倍图。编辑源在 Open Design，这里是导出快照与基准图。</p>
+  <div class="links">
+    <a href="source/kit.html">组件库</a>
+    <a href="screens.md">画面清单</a>
+    <a href="../docs/prd.md">产品需求</a>
+    <a href="baseline/kit.png">组件库整页图</a>
+  </div>
+</header>
+<main>
+    <section>
+      <h2>S01 首页</h2>
+      <div class="grid">
+        <a class="card" href="source/screens/s01-1-home-default.html">
+          <img src="baseline/s01-1-home-default.png" alt="S01 首页 主态">
+          <span><b>S01.1</b> 主态</span>
+        </a>
+        <a class="card" href="source/screens/s01-2-home-empty.html">
+          <img src="baseline/s01-2-home-empty.png" alt="S01 首页 空">
+          <span><b>S01.2</b> 空</span>
+        </a>
+        <a class="card" href="source/screens/s01-3-home-loading.html">
+          <img src="baseline/s01-3-home-loading.png" alt="S01 首页 加载">
+          <span><b>S01.3</b> 加载</span>
+        </a>
+        <a class="card" href="source/screens/s01-4-home-error.html">
+          <img src="baseline/s01-4-home-error.png" alt="S01 首页 错误">
+          <span><b>S01.4</b> 错误</span>
+        </a>
+        <a class="card" href="source/screens/s01-5-home-quota.html">
+          <img src="baseline/s01-5-home-quota.png" alt="S01 首页 鱼元不足">
+          <span><b>S01.5</b> 鱼元不足</span>
+        </a>
+        <a class="card" href="source/screens/s01-6-home-guest.html">
+          <img src="baseline/s01-6-home-guest.png" alt="S01 首页 游客">
+          <span><b>S01.6</b> 游客</span>
+        </a>
+      </div>
+    </section>
+    <section>
+      <h2>S02 私聊</h2>
+      <div class="grid">
+        <a class="card" href="source/screens/s02-1-single-default.html">
+          <img src="baseline/s02-1-single-default.png" alt="S02 私聊 主态">
+          <span><b>S02.1</b> 主态</span>
+        </a>
+        <a class="card" href="source/screens/s02-2-single-empty.html">
+          <img src="baseline/s02-2-single-empty.png" alt="S02 私聊 空">
+          <span><b>S02.2</b> 空</span>
+        </a>
+        <a class="card" href="source/screens/s02-3-single-loading.html">
+          <img src="baseline/s02-3-single-loading.png" alt="S02 私聊 加载">
+          <span><b>S02.3</b> 加载</span>
+        </a>
+        <a class="card" href="source/screens/s02-4-single-error.html">
+          <img src="baseline/s02-4-single-error.png" alt="S02 私聊 断流">
+          <span><b>S02.4</b> 断流</span>
+        </a>
+        <a class="card" href="source/screens/s02-5-single-quota.html">
+          <img src="baseline/s02-5-single-quota.png" alt="S02 私聊 鱼元不足">
+          <span><b>S02.5</b> 鱼元不足</span>
+        </a>
+        <a class="card" href="source/screens/s02-6-single-guest.html">
+          <img src="baseline/s02-6-single-guest.png" alt="S02 私聊 游客">
+          <span><b>S02.6</b> 游客</span>
+        </a>
+      </div>
+    </section>
+    <section>
+      <h2>S03 群聊</h2>
+      <div class="grid">
+        <a class="card" href="source/screens/s03-1-group-default.html">
+          <img src="baseline/s03-1-group-default.png" alt="S03 群聊 主态">
+          <span><b>S03.1</b> 主态</span>
+        </a>
+        <a class="card" href="source/screens/s03-2-group-empty.html">
+          <img src="baseline/s03-2-group-empty.png" alt="S03 群聊 空">
+          <span><b>S03.2</b> 空</span>
+        </a>
+        <a class="card" href="source/screens/s03-3-group-loading.html">
+          <img src="baseline/s03-3-group-loading.png" alt="S03 群聊 匹配中">
+          <span><b>S03.3</b> 匹配中</span>
+        </a>
+        <a class="card" href="source/screens/s03-4-group-error.html">
+          <img src="baseline/s03-4-group-error.png" alt="S03 群聊 一位断流">
+          <span><b>S03.4</b> 一位断流</span>
+        </a>
+        <a class="card" href="source/screens/s03-5-group-quota.html">
+          <img src="baseline/s03-5-group-quota.png" alt="S03 群聊 鱼元不足">
+          <span><b>S03.5</b> 鱼元不足</span>
+        </a>
+        <a class="card" href="source/screens/s03-6-group-guest.html">
+          <img src="baseline/s03-6-group-guest.png" alt="S03 群聊 游客">
+          <span><b>S03.6</b> 游客</span>
+        </a>
+      </div>
+    </section>
+</main>
+</body>
+</html>
