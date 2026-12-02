@@ -6,6 +6,7 @@ import { createHttpMePort } from '../contexts/account/adapters/http/me';
 import { createBrowserSessionStore } from '../contexts/account/adapters/http/session';
 import { createHttpSageDirectory } from '../contexts/catalog/adapters/http/sageDirectoryHttp';
 import { createHttpConversationPort } from '../contexts/conversation/adapters/http/conversationHttp';
+import { createHttpTopUpPort } from '../contexts/wallet/adapters/http/topup';
 import { apiBaseUrl } from '../platform/config';
 import { createHttpClient } from '../platform/http';
 import { AppRoutes } from '../routes';
@@ -28,6 +29,9 @@ export function App() {
   const [claimPort] = useState(() =>
     createHttpGuestClaimPort({ baseUrl: apiBaseUrl, credentials: () => session.read() }),
   );
+  const [topUpPort] = useState(() =>
+    createHttpTopUpPort({ baseUrl: apiBaseUrl, credentials: () => session.read() }),
+  );
 
   return (
     <AppProviders
@@ -38,6 +42,7 @@ export function App() {
       loginPort={loginPort}
       claimPort={claimPort}
       guestId={() => session.readGuestId()}
+      topUpPort={topUpPort}
     >
       <BrowserRouter>
         <AppRoutes />

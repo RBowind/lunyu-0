@@ -17,6 +17,7 @@ import type { Message } from '../domain/message';
 import { ConversationError, mergeMessagePages } from '../app/conversation';
 import { useConversationMessages, useOpenConversation } from './useConversation';
 import { QuotaComposer, QuotaDialog } from './QuotaDialog';
+import { TopUpDrawer } from '../../wallet/ui';
 import { useRoundStream } from './useRoundStream';
 
 const EMPTY_HINT = '先写一句再发送';
@@ -263,6 +264,7 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
     setGuestExhausted(true);
   }, []);
   const [quotaExhausted, setQuotaExhausted] = useState(false);
+  const [topUpOpen, setTopUpOpen] = useState(false);
   const onQuotaExhausted = useCallback(() => {
     setQuotaExhausted(true);
   }, []);
@@ -529,9 +531,13 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
     );
   }
 
-  // 余额不足一条时输入位转虚线，主行动变补额；补额抽屉归议题 16。
+  // 余额不足一条时输入位转虚线，主行动变补额。
   const composer = quotaInsufficient ? (
-    <QuotaComposer />
+    <QuotaComposer
+      onTopUp={() => {
+        setTopUpOpen(true);
+      }}
+    />
   ) : (
     <div className="ly-composer">
       <div className="ly-composer__row">
@@ -587,8 +593,19 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
       {quotaExhausted ? (
         <QuotaDialog
           kind="single"
+          onTopUp={() => {
+            setQuotaExhausted(false);
+            setTopUpOpen(true);
+          }}
           onClose={() => {
             setQuotaExhausted(false);
+          }}
+        />
+      ) : null}
+      {topUpOpen ? (
+        <TopUpDrawer
+          onClose={() => {
+            setTopUpOpen(false);
           }}
         />
       ) : null}

@@ -13,7 +13,10 @@ import { ConversationProvider } from '../contexts/conversation/ui';
 import { createQueryClient } from '../bootstrap/queryClient';
 import { createHttpClient } from '../platform/http';
 import { AppRoutes } from '../routes';
+import type { TopUpPort } from '../contexts/wallet/app/topup';
+import { WalletProvider } from '../contexts/wallet/ui';
 import { createStaticMePort } from './mePort';
+import { createStaticTopUpPort } from './topUpPort';
 
 export type RenderAppOptions = {
   readonly initialEntries?: readonly string[];
@@ -23,6 +26,7 @@ export type RenderAppOptions = {
   readonly loginPort?: LoginPort;
   readonly claimPort?: GuestClaimPort;
   readonly guestId?: () => string;
+  readonly topUpPort?: TopUpPort;
   readonly directoryFixture?: TestDirectoryFixture;
 };
 
@@ -55,21 +59,24 @@ export function renderApp(
     });
   const mePort = settings.mePort ?? createStaticMePort(viewer);
   const claimPort = settings.claimPort ?? { claim: () => Promise.resolve(0) };
+  const topUpPort = settings.topUpPort ?? createStaticTopUpPort();
 
   const view = render(
     <QueryClientProvider client={queryClient}>
       <SageDirectoryProvider port={directoryPort} testFixture={directoryFixture}>
         <ConversationProvider port={conversationPort}>
-          <AccountProvider
-            me={mePort}
-            login={loginPort ?? { signIn: () => Promise.resolve() }}
-            claim={claimPort}
-            guestId={settings.guestId ?? (() => 'guest-test')}
-          >
-            <MemoryRouter initialEntries={[...initialEntries]}>
-              <AppRoutes />
-            </MemoryRouter>
-          </AccountProvider>
+          <WalletProvider port={topUpPort}>
+            <AccountProvider
+              me={mePort}
+              login={loginPort ?? { signIn: () => Promise.resolve() }}
+              claim={claimPort}
+              guestId={settings.guestId ?? (() => 'guest-test')}
+            >
+              <MemoryRouter initialEntries={[...initialEntries]}>
+                <AppRoutes />
+              </MemoryRouter>
+            </AccountProvider>
+          </WalletProvider>
         </ConversationProvider>
       </SageDirectoryProvider>
     </QueryClientProvider>,

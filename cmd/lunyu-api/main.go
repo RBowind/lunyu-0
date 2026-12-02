@@ -91,16 +91,22 @@ func run() error {
 			conversationRepository, conversationSages, billing, generator, clock.System{},
 		),
 	}
+	ensureAccount := accountapp.NewEnsureAccount(accountRepository, clock.System{})
 	accountUseCases := apihandler.AccountUseCases{
-		Ensure:   accountapp.NewEnsureAccount(accountRepository, clock.System{}),
+		Ensure:   ensureAccount,
 		Complete: accountapp.NewCompleteProfile(accountRepository, clock.System{}),
 		Claim:    accountapp.NewClaimGuest(accountRepository),
+	}
+	codeUseCases := apihandler.CodeUseCases{
+		Redeem: walletapp.NewRedeemCode(
+			walletRepository, accountEnsurer{useCase: ensureAccount}, clock.System{},
+		),
 	}
 
 	server := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: apihandler.NewServerWithAccounts(
-			useCase, pool, conversationUseCases, accountUseCases, guestRemaining, logger,
+			useCase, pool, conversationUseCases, accountUseCases, guestRemaining, codeUseCases, logger,
 		).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
@@ -155,4 +161,17 @@ func (b walletBilling) ChargeAnswer(
 
 func (b walletBilling) Balance(ctx context.Context, accountRef string) (int64, error) {
 	return b.balance.Execute(ctx, accountRef)
+}
+
+// accountEnsurer 把建账号用例收成兑换需要的账号标识，兑换前先保证账号与初始额度已落库。
+type accountEnsurer struct {
+	useCase *accountapp.EnsureAccount
+}
+
+func (e accountEnsurer) Ensure(ctx context.Context, accountRef string) (string, error) {
+	result, err := e.useCase.Execute(ctx, accountRef)
+	if err != nil {
+		return "", err
+	}
+	return result.Account.ID, nil
 }

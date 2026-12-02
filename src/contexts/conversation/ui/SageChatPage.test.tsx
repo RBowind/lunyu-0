@@ -8,6 +8,7 @@ import { createStaticMePort } from '../../../test/mePort';
 import { renderApp } from '../../../test/renderApp';
 import { server } from '../../../test/server';
 import type { MePort } from '../../account/app/me';
+import type { TopUpPort } from '../../wallet/app/topup';
 import {
   ConversationError,
   type ConversationPort,
@@ -59,6 +60,7 @@ type FakePortOptions = {
   readonly openError?: ConversationError;
   readonly roundError?: ConversationError;
   readonly mePort?: MePort;
+  readonly topUpPort?: TopUpPort;
 };
 
 function createFakePort(options: FakePortOptions): ConversationPort {
@@ -115,7 +117,10 @@ function sizedPage(from: number, count: number, hasMore: boolean): MessagePage {
 }
 function renderChat(options: FakePortOptions) {
   const port = createFakePort(options);
-  const appOptions = options.mePort === undefined ? {} : { mePort: options.mePort };
+  const appOptions = {
+    ...(options.mePort === undefined ? {} : { mePort: options.mePort }),
+    ...(options.topUpPort === undefined ? {} : { topUpPort: options.topUpPort }),
+  };
   return renderApp(['/sages/3'], { conversationPort: port, ...appOptions });
 }
 
@@ -802,6 +807,59 @@ describe('鱼元余额与按条计费', () => {
     await userEvent.click(topUp);
 
     expect(rounds).toHaveLength(0);
+  });
+
+  it('点「补额」打开抽屉，兑换成功后输入位恢复', async () => {
+    const mePort = lowBalanceMePort();
+    const codes: string[] = [];
+    const topUpPort: TopUpPort = {
+      redeem(code) {
+        codes.push(code);
+        mePort.setViewer({
+          authed: true,
+          balanceFish: 59_960,
+          guestRemaining: null,
+          profileCompleted: true,
+        });
+        return Promise.resolve({ amountFish: 50_000, balanceFish: 59_960, kind: 'invite' });
+      },
+    };
+    renderChat({ mePort, topUpPort });
+
+    await userEvent.click(await screen.findByRole('button', { name: '补额' }));
+
+    const drawer = await screen.findByRole('dialog');
+    expect(
+      within(drawer).getByText('补额走邀请码或兑换码，不设充值。一个码只能用一次。'),
+    ).toBeVisible();
+    expect(within(drawer).queryByText(/购买/)).not.toBeInTheDocument();
+
+    await userEvent.type(within(drawer).getByRole('textbox', { name: '兑换码' }), 'invite-1');
+    await userEvent.click(within(drawer).getByRole('button', { name: '兑换' }));
+
+    expect(
+      await screen.findByText('补额成功，入账 50,000 鱼元，当前余额 59,960 鱼元。'),
+    ).toBeVisible();
+    expect(codes).toEqual(['invite-1']);
+
+    await userEvent.click(screen.getByRole('button', { name: '完成' }));
+
+    await waitFor(() => expect(badgeText()).toContain('59,960'));
+    expect(await screen.findByRole('textbox', { name: '发送' })).toBeVisible();
+  });
+
+  it('额度弹窗的「去补额」打开补额抽屉', async () => {
+    renderChat({ roundError: new ConversationError('quota-insufficient', '鱼元余额不足') });
+
+    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: '去补额' }));
+
+    expect(screen.queryByText('鱼元余额不足')).not.toBeInTheDocument();
+    const drawer = await screen.findByRole('dialog', { name: '补额' });
+    expect(within(drawer).getByRole('textbox', { name: '兑换码' })).toBeVisible();
   });
 
   it('流式过程中余额不动，轮末只刷新一次', async () => {

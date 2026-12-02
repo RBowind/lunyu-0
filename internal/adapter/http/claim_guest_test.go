@@ -38,7 +38,7 @@ func newClaimAPI(claimer *fakeGuestClaimer) *httptest.Server {
 	accounts := apihandler.AccountUseCases{Claim: accountapp.NewClaimGuest(claimer)}
 	handler := apihandler.NewServerWithAccounts(
 		&fakeLister{}, &fakeReady{}, apihandler.ConversationUseCases{}, accounts,
-		&fakeGuestQuota{remaining: 1}, logger,
+		&fakeGuestQuota{remaining: 1}, apihandler.CodeUseCases{}, logger,
 	).Handler()
 	return httptest.NewServer(handler)
 }
