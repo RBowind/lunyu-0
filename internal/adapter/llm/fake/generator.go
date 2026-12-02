@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"hash/fnv"
+	"strings"
 	"time"
 
 	app "lunyu/internal/app/conversation"
@@ -148,6 +149,27 @@ func remainingText(full, written string) string {
 	return string(runes[len(prefix):])
 }
 
+// carried 把前面各席已落定的正文各摘一小段写进来，后一席是否拿到前文就看得出来。
+func carried(earlier []app.SeatSpeech) string {
+	if len(earlier) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(earlier))
+	for _, speech := range earlier {
+		parts = append(parts, speech.SageName+"「"+excerpt(speech.Text, 12)+"」")
+	}
+	return "前面说到：" + strings.Join(parts, "；") + "。\n\n"
+}
+
+// excerpt 把一段正文裁到最多 limit 个字，超出的部分用省略号收尾。
+func excerpt(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return string(runes)
+	}
+	return string(runes[:limit]) + "…"
+}
+
 func responseText(request app.GenerateRequest) string {
 	input := []rune(request.Input)
 	if len(input) > 40 {
@@ -157,7 +179,7 @@ func responseText(request app.GenerateRequest) string {
 	if name == "" {
 		name = "我"
 	}
-	return name + "答：「" + string(input) + "」。\n\n" +
+	return name + "答：「" + string(input) + "」。\n\n" + carried(request.Earlier) +
 		"先说第一层：这件事不能急着要一个结论，先看清楚你怕的是什么，你要的又是什么。\n\n" +
 		"再说第二层：把问题拆成能验证的小块，一次只推进一步，走不通就回头。\n\n" +
 		"最后一层：想清楚就去做，在事上磨，答案会在做的过程里长出来。"

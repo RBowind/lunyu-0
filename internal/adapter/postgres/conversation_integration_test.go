@@ -328,6 +328,62 @@ var _ = Describe("群聊存储", func() {
 		Expect(*items[0].SeatOrder).To(Equal(3))
 	})
 
+	It("每位说完的正文按座位顺序落库，座位号 1..N 且正文非空", func(ctx SpecContext) {
+		now := time.Now().UTC().Truncate(time.Millisecond)
+		item := conversation.Conversation{
+			ID: app.NewID(), Kind: conversation.KindGroup,
+			OwnerType: conversation.OwnerAccount, OwnerKey: "dev:group",
+			CreatedAt: now, LastActivityAt: now,
+		}
+		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
+
+		seats := []int{3, 4, 1}
+		round := conversation.Round{
+			ID: app.NewID(), ConversationID: item.ID, RequestID: "req-1",
+			Trigger: conversation.TriggerQuestion, UserInput: "一个人怎样才算想清楚？",
+			Status: conversation.RoundGenerating, CreatedAt: now, UpdatedAt: now,
+		}
+		user := conversation.Message{
+			ID: app.NewID(), ConversationID: item.ID, RoundID: round.ID,
+			Role: conversation.RoleUser, Content: "一个人怎样才算想清楚？",
+			Status: conversation.MessageDone, CreatedAt: now,
+		}
+		replies := make([]conversation.Message, 0, len(seats))
+		for index, sageID := range seats {
+			seat := index + 1
+			replies = append(replies, conversation.Message{
+				ID: app.NewID(), ConversationID: item.ID, RoundID: round.ID,
+				Role: conversation.RoleSage, SageID: &sageID, SeatOrder: &seat,
+				Status: conversation.MessageThinking, CreatedAt: now,
+			})
+		}
+
+		_, _, storedReplies, err := conversationRepo().CreateGroupRound(ctx, round, user, replies, seats)
+		Expect(err).NotTo(HaveOccurred())
+
+		texts := []string{"仁者爱人。", "道可道，非常道。", "我唯一知道的是我一无所知。"}
+		for index, reply := range storedReplies {
+			Expect(conversationRepo().MarkMessageSpeaking(ctx, reply.ID, now)).To(Succeed())
+			Expect(conversationRepo().AppendMessageText(ctx, reply.ID, texts[index])).To(Succeed())
+			Expect(conversationRepo().FinalizeMessage(ctx, reply.ID, conversation.MessageDone)).To(Succeed())
+		}
+
+		items, err := conversationRepo().ListMessages(ctx, item.ID, nil, 10)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(items).To(HaveLen(len(seats) + 1))
+		// 列表按消息序号倒序，话题在最末，座位 1 紧挨在它前面。
+		for index, sageID := range seats {
+			message := items[len(items)-2-index]
+			Expect(message.SeatOrder).NotTo(BeNil())
+			Expect(*message.SeatOrder).To(Equal(index + 1))
+			Expect(message.SageID).NotTo(BeNil())
+			Expect(*message.SageID).To(Equal(sageID))
+			Expect(message.Content).To(Equal(texts[index]))
+			Expect(message.Content).NotTo(BeEmpty())
+			Expect(message.Status).To(Equal(conversation.MessageDone))
+		}
+	})
+
 	It("后续轮沿用已定阵容，消息序号接着递增", func(ctx SpecContext) {
 		now := time.Now().UTC().Truncate(time.Millisecond)
 		item := conversation.Conversation{
