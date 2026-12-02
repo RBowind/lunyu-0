@@ -41,6 +41,9 @@ function createFakePort(options: {
       options.onStartRound?.(arguments_);
       yield* [] as StreamEvent[];
     },
+    continueRound(): AsyncIterable<StreamEvent> {
+      throw new Error('不该续写');
+    },
   };
   return { port, openCalls: () => openCalls };
 }

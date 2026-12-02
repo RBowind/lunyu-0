@@ -87,6 +87,9 @@ function createFakePort(options: FakeOptions): { port: ConversationPort; rounds:
         yield event;
       }
     },
+    continueRound(): AsyncIterable<StreamEvent> {
+      throw new Error('不该续写');
+    },
   };
   return { port, rounds: () => rounds };
 }

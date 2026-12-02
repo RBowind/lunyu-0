@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import {
   ConversationError,
+  type ContinueRoundArguments,
   type ConversationPort,
+  type MessagePageQuery,
   type StartRoundArguments,
 } from '../../app/conversation';
 import {
@@ -59,7 +61,13 @@ function mapHttpError(status: number, code: string | null): ConversationError {
   if (status === 404 && code === 'SAGE_OFFLINE') {
     return new ConversationError('sage-offline', '这位智者暂时不在');
   }
+  if (status === 404 && code === 'MESSAGE_NOT_FOUND') {
+    return new ConversationError('message-not-found', '这条应答不属于本轮');
+  }
   if (status === 404) return new ConversationError('not-found', '会话不存在');
+  if (status === 409 && code === 'ROUND_NOT_PAUSED') {
+    return new ConversationError('round-not-paused', '这一轮不在暂停状态');
+  }
   if (status === 422 && code === 'MATCH_EMPTY') {
     return new ConversationError('match-empty', '这一批没有可论见的智者');
   }
@@ -106,6 +114,16 @@ export function createHttpConversationPort(options: HttpConversationOptions): Co
     return parsed.data;
   }
 
+  async function* readEvents(response: Response): AsyncIterable<StreamEvent> {
+    if (response.body === null) {
+      throw new ConversationError('invalid-response', '事件流没有正文');
+    }
+    for await (const raw of parseSseStream(response.body)) {
+      const event = parseStreamEvent(raw);
+      if (event !== null) yield event;
+    }
+  }
+
   return {
     async openSingle(sageId: number, signal: AbortSignal): Promise<ConversationSummary> {
       const response = await doFetch(`${baseUrl}/api/v1/conversations`, {
@@ -127,9 +145,17 @@ export function createHttpConversationPort(options: HttpConversationOptions): Co
       return parseJson(response, conversationSchema, '开圆桌');
     },
 
-    async listMessages(conversationId: string, signal: AbortSignal): Promise<MessagePage> {
+    async listMessages(
+      conversationId: string,
+      signal: AbortSignal,
+      query: MessagePageQuery = {},
+    ): Promise<MessagePage> {
+      const parameters = new URLSearchParams();
+      if (query.before !== undefined) parameters.set('before', String(query.before));
+      if (query.limit !== undefined) parameters.set('limit', String(query.limit));
+      const suffix = parameters.size === 0 ? '' : `?${parameters.toString()}`;
       const response = await doFetch(
-        `${baseUrl}/api/v1/conversations/${encodeURIComponent(conversationId)}/messages`,
+        `${baseUrl}/api/v1/conversations/${encodeURIComponent(conversationId)}/messages${suffix}`,
         { signal, headers: baseHeaders() },
       );
       const page = await parseJson(response, messagePageSchema, '历史分页');
@@ -153,13 +179,25 @@ export function createHttpConversationPort(options: HttpConversationOptions): Co
       if (!response.ok) {
         throw mapHttpError(response.status, await readErrorCode(response));
       }
-      if (response.body === null) {
-        throw new ConversationError('invalid-response', '事件流没有正文');
+      yield* readEvents(response);
+    },
+
+    async *continueRound(arguments_: ContinueRoundArguments): AsyncIterable<StreamEvent> {
+      const body: Record<string, unknown> = { action: arguments_.action };
+      if (arguments_.messageId !== undefined) body.messageId = arguments_.messageId;
+      const response = await doFetch(
+        `${baseUrl}/api/v1/rounds/${encodeURIComponent(arguments_.roundId)}/continue`,
+        {
+          method: 'POST',
+          signal: arguments_.signal,
+          headers: { ...baseHeaders(), 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+      );
+      if (!response.ok) {
+        throw mapHttpError(response.status, await readErrorCode(response));
       }
-      for await (const raw of parseSseStream(response.body)) {
-        const event = parseStreamEvent(raw);
-        if (event !== null) yield event;
-      }
+      yield* readEvents(response);
     },
   };
 }

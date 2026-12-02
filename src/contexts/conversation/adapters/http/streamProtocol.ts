@@ -21,9 +21,9 @@ const seatsSchema = z.object({
 });
 
 const seatStartSchema = z.object({
+  messageId: z.string().min(1),
   seat: z.number().int().positive(),
   sageId: z.number().int().positive(),
-  messageId: z.string().min(1),
 });
 
 const deltaSchema = z.object({

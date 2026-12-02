@@ -80,6 +80,24 @@ var _ = Describe("历史分页", func() {
 		Expect(repository.listCalls[0].before).To(Equal(&before))
 	})
 
+	It("limit 超过上限时按无效输入拒绝", func() {
+		_, err := use.Execute(context.Background(), app.ListMessagesInput{
+			Owner: owner, ConversationID: "conv-1", Limit: 101,
+		})
+
+		Expect(errors.Is(err, app.ErrInvalidInput)).To(BeTrue())
+		Expect(repository.listCalls).To(BeEmpty())
+	})
+
+	It("limit 为负数时按无效输入拒绝", func() {
+		_, err := use.Execute(context.Background(), app.ListMessagesInput{
+			Owner: owner, ConversationID: "conv-1", Limit: -1,
+		})
+
+		Expect(errors.Is(err, app.ErrInvalidInput)).To(BeTrue())
+		Expect(repository.listCalls).To(BeEmpty())
+	})
+
 	It("空会话返回空数组而不是 nil", func() {
 		page, err := use.Execute(context.Background(), app.ListMessagesInput{
 			Owner: owner, ConversationID: "conv-1",
@@ -94,7 +112,7 @@ var _ = Describe("历史分页", func() {
 
 	It("会话不属于当前归属方时按不存在处理", func() {
 		_, err := use.Execute(context.Background(), app.ListMessagesInput{
-			Owner: conversation.Owner{Type: conversation.OwnerGuest, Key: "device-1"},
+			Owner:          conversation.Owner{Type: conversation.OwnerGuest, Key: "device-1"},
 			ConversationID: "conv-1",
 		})
 

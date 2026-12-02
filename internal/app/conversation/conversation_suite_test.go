@@ -25,6 +25,8 @@ type fakeRepository struct {
 	listMessages      []conversation.Message
 	listCalls         []listCall
 	rounds            map[string]conversation.Round
+	roundStates       map[string]conversation.Round
+	resumed           []resumeCall
 	generating        bool
 	createRoundCalls  int
 	createRoundErr    error
@@ -53,9 +55,16 @@ type settledCall struct {
 	chargedCount int
 }
 
+type resumeCall struct {
+	roundID   string
+	messageID string
+	at        time.Time
+}
+
 func newFakeRepository() *fakeRepository {
 	return &fakeRepository{
 		rounds:         map[string]conversation.Round{},
+		roundStates:    map[string]conversation.Round{},
 		storedMessages: map[string]conversation.Message{},
 		finalized:      map[string]conversation.MessageStatus{},
 		speaking:       map[string]time.Time{},
@@ -98,6 +107,7 @@ func (f *fakeRepository) CreateRound(_ context.Context, round conversation.Round
 	f.createdRounds = append(f.createdRounds, round)
 	f.createdUsers = append(f.createdUsers, user)
 	f.createdReplies = append(f.createdReplies, reply)
+	f.roundStates[round.ID] = round
 	f.storedMessages[reply.ID] = reply
 	return round, user, reply, nil
 }
@@ -148,11 +158,39 @@ func (f *fakeRepository) FinalizeMessage(_ context.Context, messageID string, st
 
 func (f *fakeRepository) SettleRound(_ context.Context, roundID string, status conversation.RoundStatus, chargedCount int, _ time.Time) error {
 	f.settled = &settledCall{roundID: roundID, status: status, chargedCount: chargedCount}
+	item := f.roundStates[roundID]
+	item.Status = status
+	item.ChargedCount = chargedCount
+	f.roundStates[roundID] = item
 	return nil
 }
 
 func (f *fakeRepository) PauseRound(_ context.Context, roundID string, _ time.Time) error {
 	f.paused = append(f.paused, roundID)
+	item := f.roundStates[roundID]
+	item.Status = conversation.RoundPaused
+	f.roundStates[roundID] = item
+	return nil
+}
+
+func (f *fakeRepository) GetRound(_ context.Context, roundID string) (conversation.Round, bool, error) {
+	item, ok := f.roundStates[roundID]
+	return item, ok, nil
+}
+
+func (f *fakeRepository) GetMessage(_ context.Context, messageID string) (conversation.Message, bool, error) {
+	item, ok := f.storedMessages[messageID]
+	return item, ok, nil
+}
+
+func (f *fakeRepository) ResumeRound(_ context.Context, roundID, messageID string, at time.Time) error {
+	f.resumed = append(f.resumed, resumeCall{roundID: roundID, messageID: messageID, at: at})
+	round := f.roundStates[roundID]
+	round.Status = conversation.RoundGenerating
+	f.roundStates[roundID] = round
+	message := f.storedMessages[messageID]
+	message.Status = conversation.MessageSpeaking
+	f.storedMessages[messageID] = message
 	return nil
 }
 
@@ -243,26 +281,27 @@ func (f fakeClock) Now() time.Time { return f.now }
 
 type eventRecorder struct {
 	acks       []ackCall
+	seatStart  []seatStartCall
+	seatStarts []seatStartCall
 	deltas     []string
 	seatDone   []seatDoneCall
 	settled    []settledEvent
 	failures   []failureCall
 	seats      [][]app.SeatAssignment
-	seatStarts []seatStartCall
 	sequence   []string
 	onDelta    func()
-}
-
-type seatStartCall struct {
-	seat      int
-	sageID    int
-	messageID string
 }
 
 type ackCall struct {
 	roundID       string
 	seq           int
 	userMessageID string
+}
+
+type seatStartCall struct {
+	messageID string
+	seat      int
+	sageID    int
 }
 
 type seatDoneCall struct {
@@ -294,8 +333,10 @@ func (e *eventRecorder) Seats(assignments []app.SeatAssignment) error {
 	return nil
 }
 
-func (e *eventRecorder) SeatStart(seat, sageID int, messageID string) error {
-	e.seatStarts = append(e.seatStarts, seatStartCall{seat: seat, sageID: sageID, messageID: messageID})
+func (e *eventRecorder) SeatStart(messageID string, seat, sageID int) error {
+	call := seatStartCall{messageID: messageID, seat: seat, sageID: sageID}
+	e.seatStart = append(e.seatStart, call)
+	e.seatStarts = append(e.seatStarts, call)
 	e.sequence = append(e.sequence, "seat_start")
 	return nil
 }

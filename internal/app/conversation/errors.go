@@ -18,4 +18,8 @@ var (
 	ErrUnsupportedKind = errors.New("unsupported kind")
 	// ErrMatchEmpty 表示按话题选不出足够的在线智者。
 	ErrMatchEmpty = errors.New("match empty")
+	// ErrRoundNotPaused 表示该轮不在暂停态，不能续写。
+	ErrRoundNotPaused = errors.New("round not paused")
+	// ErrMessageNotFound 表示消息不存在，或不属于该轮、不是可续写的中断应答。
+	ErrMessageNotFound = errors.New("message not found")
 )

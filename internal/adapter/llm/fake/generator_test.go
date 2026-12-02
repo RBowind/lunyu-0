@@ -193,3 +193,59 @@ func TestMatchSeatsFewerThanThreeCandidates(t *testing.T) {
 		t.Fatalf("chose %d seats from two candidates", len(ids))
 	}
 }
+
+func TestContinuationAfterCutMatchesOneShotGeneration(t *testing.T) {
+	base := request()
+
+	fullStream, err := fake.New(fake.Config{}).Generate(context.Background(), base)
+	if err != nil {
+		t.Fatalf("generate full: %v", err)
+	}
+	var full strings.Builder
+	for delta := range fullStream {
+		if delta.Err != nil {
+			t.Fatalf("full generation cut: %v", delta.Err)
+		}
+		full.WriteString(delta.Text)
+	}
+
+	cutStream, err := fake.New(fake.Config{CutAfterChars: 20}).Generate(context.Background(), base)
+	if err != nil {
+		t.Fatalf("generate cut: %v", err)
+	}
+	var first strings.Builder
+	cutSeen := false
+	for delta := range cutStream {
+		if delta.Err != nil {
+			cutSeen = errors.Is(delta.Err, fake.ErrCut)
+			continue
+		}
+		first.WriteString(delta.Text)
+	}
+	if !cutSeen {
+		t.Fatal("expected the first generation to be cut")
+	}
+	if !strings.HasPrefix(full.String(), first.String()) {
+		t.Fatalf("cut text is not a prefix of the full text: %q", first.String())
+	}
+
+	continued := base
+	continued.Written = first.String()
+	restStream, err := fake.New(fake.Config{CutAfterChars: 20}).Generate(context.Background(), continued)
+	if err != nil {
+		t.Fatalf("generate continuation: %v", err)
+	}
+	var rest strings.Builder
+	for delta := range restStream {
+		if delta.Err != nil {
+			t.Fatalf("continuation cut again: %v", delta.Err)
+		}
+		rest.WriteString(delta.Text)
+	}
+	if rest.Len() == 0 {
+		t.Fatal("continuation produced no text")
+	}
+	if got := first.String() + rest.String(); got != full.String() {
+		t.Fatalf("cut plus continuation = %q, want %q", got, full.String())
+	}
+}

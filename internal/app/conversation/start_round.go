@@ -228,7 +228,7 @@ func (uc *StartRound) streamSeats(
 	for index, item := range seats {
 		reply := replies[index]
 		if announce {
-			if err := sink.SeatStart(item.number, item.sage.ID, reply.ID); err != nil {
+			if err := sink.SeatStart(reply.ID, item.number, item.sage.ID); err != nil {
 				uc.abort(ctx, replies[index:], round.ID)
 				return nil
 			}

@@ -205,7 +205,10 @@ export function GroupChatPage() {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const autoStarted = useRef(false);
 
-  const persisted = messages.data?.items ?? [];
+  const persisted = useMemo(
+    () => (messages.data?.pages ?? []).flatMap((page) => page.items),
+    [messages.data],
+  );
   const streaming = state.phase !== 'idle';
   const pendingStart =
     initialTopic !== undefined &&
@@ -220,11 +223,11 @@ export function GroupChatPage() {
   useEffect(() => {
     if (initialTopic === undefined || conversationId === undefined) return;
     if (autoStarted.current || autoStartedConversations.has(conversationId)) return;
-    if (!messages.isSuccess || messages.data.items.length > 0) return;
+    if (!messages.isSuccess || persisted.length > 0) return;
     autoStarted.current = true;
     autoStartedConversations.add(conversationId);
     void send(initialTopic);
-  }, [conversationId, initialTopic, messages.isSuccess, messages.data, send]);
+  }, [conversationId, initialTopic, messages.isSuccess, persisted.length, send]);
 
   useEffect(() => {
     const element = scrollRef.current;

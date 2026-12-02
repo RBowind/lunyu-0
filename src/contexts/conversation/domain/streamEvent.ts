@@ -19,9 +19,9 @@ export type SeatsEvent = {
 
 export type SeatStartEvent = {
   readonly type: 'seat_start';
+  readonly messageId: string;
   readonly seat: number;
   readonly sageId: number;
-  readonly messageId: string;
 };
 
 export type DeltaEvent = {

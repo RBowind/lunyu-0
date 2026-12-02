@@ -88,6 +88,32 @@ func (r *ConversationRepository) FindRoundByRequestID(ctx context.Context, conve
 	return item, true, nil
 }
 
+// GetRound 按标识读取一轮。
+func (r *ConversationRepository) GetRound(ctx context.Context, roundID string) (conversation.Round, bool, error) {
+	row := r.pool.QueryRow(ctx, "select "+roundColumns+" from rounds where id = $1", roundID)
+	item, err := scanRound(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return conversation.Round{}, false, nil
+	}
+	if err != nil {
+		return conversation.Round{}, false, fmt.Errorf("get round: %w", err)
+	}
+	return item, true, nil
+}
+
+// GetMessage 按标识读取一条消息。
+func (r *ConversationRepository) GetMessage(ctx context.Context, messageID string) (conversation.Message, bool, error) {
+	row := r.pool.QueryRow(ctx, "select "+messageColumns+" from messages where id = $1", messageID)
+	item, err := scanMessage(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return conversation.Message{}, false, nil
+	}
+	if err != nil {
+		return conversation.Message{}, false, fmt.Errorf("get message: %w", err)
+	}
+	return item, true, nil
+}
+
 // HasGeneratingRound 报告会话里是否已有生成中的轮。
 func (r *ConversationRepository) HasGeneratingRound(ctx context.Context, conversationID string) (bool, error) {
 	var exists bool
@@ -209,6 +235,30 @@ func (r *ConversationRepository) CreateGroupRound(ctx context.Context, round con
 		return conversation.Round{}, conversation.Message{}, nil, conflictOrWrap("commit group round", err)
 	}
 	return round, user, replies, nil
+}
+
+// ResumeRound 把暂停的轮置回生成中、该位应答置回正在说；首字时间保持不变。
+func (r *ConversationRepository) ResumeRound(ctx context.Context, roundID, messageID string, at time.Time) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin resume round: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	if _, err := tx.Exec(ctx,
+		"update rounds set status = 'generating', updated_at = $2 where id = $1", roundID, at,
+	); err != nil {
+		return fmt.Errorf("resume round: %w", err)
+	}
+	if _, err := tx.Exec(ctx,
+		"update messages set status = 'speaking' where id = $1", messageID,
+	); err != nil {
+		return fmt.Errorf("resume message: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit resume round: %w", err)
+	}
+	return nil
 }
 
 // MarkMessageSpeaking 记录首字到达时刻，作为计费依据。
