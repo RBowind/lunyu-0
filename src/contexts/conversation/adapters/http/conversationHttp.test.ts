@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Credentials } from '../../../account/app/session';
 import type { StreamEvent } from '../../domain/streamEvent';
 import { createHttpConversationPort } from './conversationHttp';
 
@@ -25,7 +26,10 @@ function sseResponse(frames: readonly string[]): Response {
   });
 }
 
-type PortOptions = { readonly mode?: 'account' | 'guest' };
+type PortOptions = {
+  readonly mode?: 'account' | 'guest';
+  readonly credentials?: () => Credentials;
+};
 
 function makePort(handler: (call: FetchCall) => Response, options: PortOptions = {}) {
   const calls: FetchCall[] = [];
@@ -35,11 +39,11 @@ function makePort(handler: (call: FetchCall) => Response, options: PortOptions =
     calls.push(call);
     return Promise.resolve(handler(call));
   };
+  const guest = options.mode === 'guest';
   const port = createHttpConversationPort({
     baseUrl: 'http://api.test',
-    accountRef: 'acc-1',
-    guestId: 'guest-1',
-    mode: options.mode ?? 'account',
+    ...(guest ? {} : { accountRef: 'acc-1' }),
+    ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
     fetchImpl,
   });
   return { port, calls };
@@ -251,7 +255,7 @@ describe('游客会话适配器', () => {
   it('游客模式只带设备标识，不带账号凭证', async () => {
     const { port, calls } = makePort(
       () => jsonResponse({ conversationId: 'c1', kind: 'single', seats: null, created: true }),
-      { mode: 'guest' },
+      { mode: 'guest', credentials: () => ({ kind: 'guest', guestId: 'guest-1' }) },
     );
 
     await port.openSingle(3, signal);
@@ -264,6 +268,7 @@ describe('游客会话适配器', () => {
   it('游客次数用尽映射为 guest-exhausted', async () => {
     const { port } = makePort(() => jsonResponse({ code: 'GUEST_EXHAUSTED' }, 403), {
       mode: 'guest',
+      credentials: () => ({ kind: 'guest', guestId: 'guest-1' }),
     });
 
     const collect = async () => {

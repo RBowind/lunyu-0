@@ -27,6 +27,11 @@ type SageDirectory interface {
 	OnlineSage(ctx context.Context, id int) (SageProfile, error)
 }
 
+// ProfileGate 判定账号是否已补齐资料；未登录的游客不经过这道关。
+type ProfileGate interface {
+	ProfileCompleted(ctx context.Context, accountRef string) (bool, error)
+}
+
 // Delta 是生成器送出的一片正文；Err 非空表示上游中断。
 type Delta struct {
 	Text string
@@ -70,6 +75,11 @@ type Repository interface {
 // GuestQuota 判定并扣减游客免费次数；任一侧用尽时返回 ErrGuestExhausted 且不写入。
 type GuestQuota interface {
 	Consume(ctx context.Context, deviceID string, ip netip.Addr, now time.Time) error
+}
+
+// GuestQuotaReader 读游客当前剩余次数，供资料接口下发。
+type GuestQuotaReader interface {
+	Remaining(ctx context.Context, deviceID string, ip netip.Addr, now time.Time) (int, error)
 }
 
 // RoundQuota 是开轮前的次数闸门；账号归属不消耗次数。

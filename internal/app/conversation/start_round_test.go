@@ -17,6 +17,7 @@ var _ = Describe("开一轮私聊", func() {
 	var (
 		repository *fakeRepository
 		sages      *fakeSages
+		profiles   *fakeProfiles
 		generator  *fakeGenerator
 		sink       *eventRecorder
 		quota      *fakeGuestQuota
@@ -30,10 +31,14 @@ var _ = Describe("开一轮私聊", func() {
 		repository.conversation = singleConversation()
 		repository.conversationFound = true
 		sages = &fakeSages{profile: app.SageProfile{ID: 3, Name: "孔子", Persona: "你是孔子。"}}
+		profiles = &fakeProfiles{completed: true}
 		generator = &fakeGenerator{chunks: []app.Delta{{Text: "你"}, {Text: "问的是"}, {Text: "什么"}}}
 		sink = &eventRecorder{}
 		quota = &fakeGuestQuota{}
-		use = app.NewStartRound(repository, sages, generator, fakeClock{now: testNow}, app.NewGuestRoundQuota(quota, fakeClock{now: testNow}))
+		use = app.NewStartRound(
+			repository, sages, profiles, generator, fakeClock{now: testNow},
+			app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
+		)
 		owner = conversation.Owner{Type: conversation.OwnerAccount, Key: "dev:demo"}
 		input = app.StartRoundInput{
 			Owner: owner, ConversationID: "conv-1", RequestID: "req-1",
@@ -128,6 +133,45 @@ var _ = Describe("开一轮私聊", func() {
 		Expect(errors.Is(use.Execute(context.Background(), noRequest, sink), app.ErrInvalidInput)).To(BeTrue())
 	})
 
+	It("资料没填完时拒绝开轮，不建轮也不写任何东西", func() {
+		profiles.completed = false
+
+		err := use.Execute(context.Background(), input, sink)
+
+		Expect(errors.Is(err, app.ErrProfileIncomplete)).To(BeTrue())
+		Expect(profiles.calls).To(Equal([]string{"dev:demo"}))
+		Expect(repository.createRoundCalls).To(BeZero())
+		Expect(sink.acks).To(BeEmpty())
+		Expect(sink.settled).To(BeEmpty())
+	})
+
+	It("游客不经过资料关", func() {
+		guest := singleConversation()
+		guest.OwnerType = conversation.OwnerGuest
+		guest.OwnerKey = "guest-1"
+		repository.conversation = guest
+		input.Owner = conversation.Owner{Type: conversation.OwnerGuest, Key: "guest-1"}
+		input.GuestIP = netip.MustParseAddr("203.0.113.9")
+		profiles.completed = false
+
+		Expect(use.Execute(context.Background(), input, sink)).To(Succeed())
+
+		Expect(profiles.calls).To(BeEmpty())
+		Expect(quota.calls).To(HaveLen(1))
+		Expect(quota.calls[0].deviceID).To(Equal("guest-1"))
+		Expect(quota.calls[0].ip.IsValid()).To(BeTrue())
+		Expect(sink.acks).To(HaveLen(1))
+	})
+
+	It("资料关查询出错时原样上报且不建轮", func() {
+		profiles.err = errors.New("db down")
+
+		err := use.Execute(context.Background(), input, sink)
+
+		Expect(err).To(MatchError("db down"))
+		Expect(repository.createRoundCalls).To(BeZero())
+	})
+
 	It("首字前上游中断时该条定稿为中断、轮暂停且不发结清", func() {
 		generator.chunks = []app.Delta{{Err: errors.New("upstream cut")}}
 
@@ -169,7 +213,10 @@ var _ = Describe("开一轮私聊", func() {
 	It("使用者停止时按已出正文定稿并暂停，不结清", func() {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		use = app.NewStartRound(repository, sages, blockingGenerator{}, fakeClock{now: testNow}, app.NewGuestRoundQuota(quota, fakeClock{now: testNow}))
+		use = app.NewStartRound(
+			repository, sages, profiles, blockingGenerator{}, fakeClock{now: testNow},
+			app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
+		)
 		sink.onDelta = cancel
 
 		Expect(use.Execute(ctx, input, sink)).To(Succeed())
@@ -193,6 +240,7 @@ var _ = Describe("游客次数闸门", func() {
 	var (
 		repository *fakeRepository
 		sages      *fakeSages
+		profiles   *fakeProfiles
 		generator  *fakeGenerator
 		sink       *eventRecorder
 		quota      *fakeGuestQuota
@@ -205,10 +253,14 @@ var _ = Describe("游客次数闸门", func() {
 		repository.conversation = guestConversation()
 		repository.conversationFound = true
 		sages = &fakeSages{profile: app.SageProfile{ID: 3, Name: "孔子", Persona: "你是孔子。"}}
+		profiles = &fakeProfiles{completed: true}
 		generator = &fakeGenerator{chunks: []app.Delta{{Text: "你"}}}
 		sink = &eventRecorder{}
 		quota = &fakeGuestQuota{}
-		use = app.NewStartRound(repository, sages, generator, fakeClock{now: testNow}, app.NewGuestRoundQuota(quota, fakeClock{now: testNow}))
+		use = app.NewStartRound(
+			repository, sages, profiles, generator, fakeClock{now: testNow},
+			app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
+		)
 		input = app.StartRoundInput{
 			Owner:          conversation.Owner{Type: conversation.OwnerGuest, Key: "device-1"},
 			ConversationID: "conv-1", RequestID: "req-1",

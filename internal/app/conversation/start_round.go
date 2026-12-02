@@ -24,14 +24,18 @@ type StartRoundInput struct {
 type StartRound struct {
 	repository Repository
 	sages      SageDirectory
+	profiles   ProfileGate
 	generator  Generator
 	clock      Clock
 	quota      RoundQuota
 }
 
-// NewStartRound 装配开轮用例。
-func NewStartRound(repository Repository, sages SageDirectory, generator Generator, clock Clock, quota RoundQuota) *StartRound {
-	return &StartRound{repository: repository, sages: sages, generator: generator, clock: clock, quota: quota}
+// NewStartRound 装配开轮用例。profiles 是账号的资料门槛，quota 是游客的次数闸门。
+func NewStartRound(repository Repository, sages SageDirectory, profiles ProfileGate, generator Generator, clock Clock, quota RoundQuota) *StartRound {
+	return &StartRound{
+		repository: repository, sages: sages, profiles: profiles,
+		generator: generator, clock: clock, quota: quota,
+	}
 }
 
 // Execute 落库本轮与两条消息，把上游分片转成事件；流开始后的失败以事件收尾。
@@ -63,6 +67,16 @@ func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink E
 	sage, err := uc.sages.OnlineSage(ctx, *item.SageID)
 	if err != nil {
 		return err
+	}
+
+	if input.Owner.Type == conversation.OwnerAccount {
+		completed, err := uc.profiles.ProfileCompleted(ctx, input.Owner.Key)
+		if err != nil {
+			return err
+		}
+		if !completed {
+			return ErrProfileIncomplete
+		}
 	}
 
 	if _, exists, err := uc.repository.FindRoundByRequestID(ctx, item.ID, input.RequestID); err != nil {

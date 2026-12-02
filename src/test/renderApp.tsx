@@ -1,9 +1,9 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { createFixtureViewerReader } from '../contexts/account/adapters/fixture/viewer';
+import type { LoginPort, MePort } from '../contexts/account/app/me';
 import type { Viewer } from '../contexts/account/domain/viewer';
-import { BalanceProvider } from '../contexts/account/ui';
+import { AccountProvider } from '../contexts/account/ui';
 import type { TestDirectoryFixture } from '../contexts/catalog/adapters/fixture/sageDirectoryFixture';
 import { createHttpSageDirectory } from '../contexts/catalog/adapters/http/sageDirectoryHttp';
 import { SageDirectoryProvider } from '../contexts/catalog/ui/sageDirectoryProvider';
@@ -13,11 +13,14 @@ import { ConversationProvider } from '../contexts/conversation/ui';
 import { createQueryClient } from '../bootstrap/queryClient';
 import { createHttpClient } from '../platform/http';
 import { AppRoutes } from '../routes';
+import { createStaticMePort } from './mePort';
 
 export type RenderAppOptions = {
   readonly initialEntries?: readonly string[];
   readonly conversationPort?: ConversationPort;
   readonly viewer?: Viewer;
+  readonly mePort?: MePort;
+  readonly loginPort?: LoginPort;
   readonly directoryFixture?: TestDirectoryFixture;
 };
 
@@ -39,7 +42,7 @@ export function renderApp(
 ) {
   const settings = isEntries(first) ? options : first;
   const initialEntries = isEntries(first) ? first : (settings.initialEntries ?? ['/']);
-  const { viewer, directoryFixture } = settings;
+  const { viewer, directoryFixture, loginPort } = settings;
   const queryClient = createQueryClient();
   const directoryPort = createHttpSageDirectory(createHttpClient({ baseUrl: '' }));
   const conversationPort =
@@ -48,16 +51,17 @@ export function renderApp(
       baseUrl: '',
       accountRef: 'test-account',
     });
+  const mePort = settings.mePort ?? createStaticMePort(viewer);
 
   const view = render(
     <QueryClientProvider client={queryClient}>
       <SageDirectoryProvider port={directoryPort} testFixture={directoryFixture}>
         <ConversationProvider port={conversationPort}>
-          <BalanceProvider reader={createFixtureViewerReader(viewer)}>
+          <AccountProvider me={mePort} login={loginPort ?? { signIn: () => Promise.resolve() }}>
             <MemoryRouter initialEntries={[...initialEntries]}>
               <AppRoutes />
             </MemoryRouter>
-          </BalanceProvider>
+          </AccountProvider>
         </ConversationProvider>
       </SageDirectoryProvider>
     </QueryClientProvider>,

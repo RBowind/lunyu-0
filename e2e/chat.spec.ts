@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { useExitIP } from './fixtures/exit';
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const artifactsDir = path.join(testDir, 'artifacts');
@@ -30,12 +31,26 @@ async function lastReplyText(page: Page): Promise<string> {
   return (await page.locator('.ly-turn__body').last().textContent()) ?? '';
 }
 
+// 游客只有三轮免费体验；这条用例要连发五轮，先按账号进入并补一次资料。
+async function signIn(page: Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: '登录' }).click();
+  await expect(page.locator('.ly-balance')).toHaveText('10,000鱼元');
+  await page.locator('.ly-sage').first().click();
+  await expect(page).toHaveURL(/\/sages\/60$/);
+  const dialog = page.getByRole('dialog', { name: '补全资料' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('textbox', { name: '昵称' }).fill('阿鱼');
+  await dialog.getByRole('radio', { name: '灯' }).click();
+  await dialog.getByRole('button', { name: '完成' }).click();
+  await expect(dialog).toBeHidden();
+}
+
 test('私聊一轮逐字增长、可停止，首字 p95 不超过 2.5 秒', async ({ page }) => {
   test.setTimeout(180_000);
 
-  await page.goto('/');
-  await page.locator('.ly-sage').first().click();
-  await expect(page).toHaveURL(/\/sages\/60$/);
+  await useExitIP(page);
+  await signIn(page);
   const input = page.getByRole('textbox', { name: '发送' });
   await expect(input).toBeVisible();
   await expect(page.locator('.ly-cover')).toBeVisible();

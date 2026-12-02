@@ -2,10 +2,12 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	app "lunyu/internal/app/conversation"
@@ -20,6 +22,32 @@ type GuestQuotaRepository struct {
 // NewGuestQuotaRepository 装配游客次数仓储。
 func NewGuestQuotaRepository(pool *pgxpool.Pool) *GuestQuotaRepository {
 	return &GuestQuotaRepository{pool: pool}
+}
+
+// Remaining 只读报告设备与出口两侧剩余次数的较小值，不写库。
+// 没有记录按 0 次已用；出口窗口到期按 0 次已用。
+func (r *GuestQuotaRepository) Remaining(
+	ctx context.Context, deviceID string, ip netip.Addr, now time.Time,
+) (int, error) {
+	var deviceUsed int
+	err := r.pool.QueryRow(ctx,
+		"select free_used from guest_devices where device_id = $1", deviceID,
+	).Scan(&deviceUsed)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return 0, fmt.Errorf("read guest device: %w", err)
+	}
+
+	var ipUsed int
+	var windowStart time.Time
+	err = r.pool.QueryRow(ctx,
+		"select free_used, window_started_at from guest_ip_usage where ip = $1::inet", ip.String(),
+	).Scan(&ipUsed, &windowStart)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return 0, fmt.Errorf("read guest ip usage: %w", err)
+	}
+
+	usage := conversation.GuestUsage{DeviceUsed: deviceUsed, IPUsed: ipUsed, IPWindowStart: windowStart}
+	return usage.Remaining(now), nil
 }
 
 // Consume 先锁住设备与出口两行再判定，两侧都还有剩余时各加 1。

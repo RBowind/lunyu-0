@@ -66,9 +66,9 @@ var _ = Describe("迁移", func() {
 
 		var tableCount int
 		Expect(pool.QueryRow(context.Background(),
-			"select count(*) from information_schema.tables where table_schema = 'public' and table_name in ('sages','schema_migrations','conversations','rounds','messages','guest_devices','guest_ip_usage')",
+			"select count(*) from information_schema.tables where table_schema = 'public' and table_name in ('sages','schema_migrations','conversations','rounds','messages','guest_devices','guest_ip_usage','accounts','wallets','ledger_entries')",
 		).Scan(&tableCount)).To(Succeed())
-		Expect(tableCount).To(Equal(7))
+		Expect(tableCount).To(Equal(10))
 		Expect(countSages()).To(Equal(43))
 	})
 
@@ -78,7 +78,7 @@ var _ = Describe("迁移", func() {
 
 		var applied int
 		Expect(pool.QueryRow(context.Background(), "select count(*) from schema_migrations").Scan(&applied)).To(Succeed())
-		Expect(applied).To(Equal(6))
+		Expect(applied).To(Equal(9))
 		Expect(countSages()).To(Equal(43))
 	})
 

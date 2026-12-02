@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	accountapp "lunyu/internal/app/account"
 	app "lunyu/internal/app/catalog"
 	conversationapp "lunyu/internal/app/conversation"
 )
@@ -30,11 +31,19 @@ type ConversationUseCases struct {
 	Continue *conversationapp.ContinueRound
 }
 
+// AccountUseCases 是账号上下文在 HTTP 层的两个入口。
+type AccountUseCases struct {
+	Ensure   *accountapp.EnsureAccount
+	Complete *accountapp.CompleteProfile
+}
+
 // Server 持有路由、用例与日志。
 type Server struct {
 	lister        DirectoryLister
 	ready         ReadyChecker
 	conversations *ConversationUseCases
+	accounts      *AccountUseCases
+	guestQuota    GuestQuota
 	logger        *slog.Logger
 }
 
@@ -53,6 +62,21 @@ func NewServerWithConversations(
 	return &Server{lister: lister, ready: ready, conversations: &conversations, logger: logger}
 }
 
+// NewServerWithAccounts 在目录与会话接口之外装配 /me 系列。
+func NewServerWithAccounts(
+	lister DirectoryLister,
+	ready ReadyChecker,
+	conversations ConversationUseCases,
+	accounts AccountUseCases,
+	quota GuestQuota,
+	logger *slog.Logger,
+) *Server {
+	return &Server{
+		lister: lister, ready: ready, conversations: &conversations,
+		accounts: &accounts, guestQuota: quota, logger: logger,
+	}
+}
+
 // Handler 返回带请求标识与访问日志的完整路由。
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -64,6 +88,10 @@ func (s *Server) Handler() http.Handler {
 		if s.conversations.Continue != nil {
 			mux.HandleFunc("POST /api/v1/rounds/{id}/continue", s.continueRound)
 		}
+	}
+	if s.accounts != nil {
+		mux.HandleFunc("GET /api/v1/me", s.currentUser)
+		mux.HandleFunc("POST /api/v1/me/profile", s.saveProfile)
 	}
 	mux.HandleFunc("GET /livez", s.liveness)
 	mux.HandleFunc("GET /readyz", s.readiness)

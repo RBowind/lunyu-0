@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Response } from '@playwright/test';
+import { useExitIP } from './fixtures/exit';
 
 const conversationURL = /\/api\/v1\/conversations$/;
 
@@ -16,6 +17,7 @@ async function openFirstSage(page: Page): Promise<Response> {
 test('再次进入同一智者取最近活跃会话并加载历史', async ({ page }) => {
   test.setTimeout(120_000);
 
+  await useExitIP(page);
   const first = await openFirstSage(page);
   const firstBody = (await first.json()) as { conversationId: string };
   expect(firstBody.conversationId).toBeTruthy();
