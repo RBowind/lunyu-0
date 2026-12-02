@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { BalanceBadge, useBalance } from '../../account/ui';
+import { BalanceBadge, useViewer } from '../../account/ui';
 import { useSageDirectory } from '../../catalog/ui/useSageDirectory';
 import { resolvePortrait } from '../../catalog/ui/portraitAssets';
 import type { Sage } from '../../catalog/domain/sage';
@@ -37,7 +37,7 @@ function StopIcon() {
 }
 
 function ChatAppBar({ title }: { title: string }) {
-  const balance = useBalance();
+  const viewer = useViewer();
   return (
     <header className="ly-appbar">
       <Link className="ly-appbar__back" to="/" aria-label="返回">
@@ -45,7 +45,7 @@ function ChatAppBar({ title }: { title: string }) {
       </Link>
       <h2 className="ly-appbar__title">{title}</h2>
       <span className="ly-appbar__slot">
-        <BalanceBadge balance={balance} />
+        <BalanceBadge viewer={viewer} />
       </span>
     </header>
   );

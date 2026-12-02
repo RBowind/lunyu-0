@@ -1,20 +1,44 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import type { SageDirectoryPort } from '../app/directory';
+import type { SageDirectory } from '../domain/sage';
+import {
+  createFixtureSageDirectory,
+  readTestDirectoryFixture,
+  type TestDirectoryFixture,
+} from '../adapters/fixture/sageDirectoryFixture';
 
-const SageDirectoryContext = createContext<SageDirectoryPort | null>(null);
+export type SageDirectorySource = {
+  readonly port: SageDirectoryPort;
+  readonly initialDirectory: SageDirectory | undefined;
+};
+
+const SageDirectoryContext = createContext<SageDirectorySource | null>(null);
 
 export function SageDirectoryProvider({
   port,
+  testFixture,
   children,
 }: {
   port: SageDirectoryPort;
+  testFixture?: TestDirectoryFixture | undefined;
   children: ReactNode;
 }) {
-  return <SageDirectoryContext.Provider value={port}>{children}</SageDirectoryContext.Provider>;
+  const [fixture] = useState<TestDirectoryFixture | undefined>(
+    () => testFixture ?? readTestDirectoryFixture(),
+  );
+  const [source] = useState<SageDirectorySource>(() => {
+    if (fixture === undefined) return { port, initialDirectory: undefined };
+    return {
+      port: createFixtureSageDirectory(fixture),
+      initialDirectory: fixture.state === 'error' ? fixture.previous : undefined,
+    };
+  });
+
+  return <SageDirectoryContext.Provider value={source}>{children}</SageDirectoryContext.Provider>;
 }
 
-export function useSageDirectoryPort(): SageDirectoryPort {
-  const port = useContext(SageDirectoryContext);
-  if (port === null) throw new Error('useSageDirectory 必须在 SageDirectoryProvider 内使用');
-  return port;
+export function useSageDirectorySource(): SageDirectorySource {
+  const source = useContext(SageDirectoryContext);
+  if (source === null) throw new Error('useSageDirectory 必须在 SageDirectoryProvider 内使用');
+  return source;
 }

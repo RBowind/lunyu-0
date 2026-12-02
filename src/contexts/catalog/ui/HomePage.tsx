@@ -1,5 +1,7 @@
+import { useEffect, useState, type ReactNode } from 'react';
 import logoUrl from '../../../../design/source/assets/lunyu-logo.png';
-import { BalanceBadge, useBalance } from '../../account/ui';
+import { BalanceBadge, useViewer } from '../../account/ui';
+import { isQuotaInsufficient } from '../../account/domain/viewer';
 import { AppBar } from '../../../ui';
 import { pickSagesByIds } from '../domain/directory';
 import { RoundTableCard } from './RoundTableCard';
@@ -9,68 +11,95 @@ import { useSageDirectory } from './useSageDirectory';
 
 const WALL_FIRST_SCREEN = 12;
 const FIRST_SCREEN_SKELETONS = 9;
+const UNAVAILABLE_NOTICE_MS = 2400;
 
 function WallLoading() {
   return (
-    <div className="ly-wall" aria-busy="true">
-      <span className="ly-visually-hidden" role="status">
-        智者墙在加载
-      </span>
-      {Array.from({ length: FIRST_SCREEN_SKELETONS }, (_, index) => (
-        <span className="ly-skeleton ly-skeleton--circle" key={index} />
-      ))}
-    </div>
+    <>
+      <p className="ly-section__label">智者墙在加载</p>
+      <div className="ly-wall" aria-busy="true">
+        {Array.from({ length: FIRST_SCREEN_SKELETONS }, (_, index) => (
+          <div className="ly-sage" key={index}>
+            <span className="ly-skeleton ly-skeleton--circle is-breathing" />
+            <span className="ly-skeleton ly-skeleton--line ly-skeleton--name" />
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 
-function WallProblem({
+function WallNotice({
   title,
   message,
-  action,
-  onAction,
+  actions,
+  alert = false,
 }: {
   title: string;
   message: string;
-  action: string;
-  onAction: () => void;
+  actions: ReactNode;
+  alert?: boolean;
 }) {
   return (
-    <div className="ly-notice" role="alert">
+    <div className="ly-notice" role={alert ? 'alert' : undefined}>
       <h3 className="ly-notice__title">{title}</h3>
       <p className="ly-notice__text">{message}</p>
-      <div className="ly-notice__actions">
-        <button className="ly-btn ly-btn--ghost" type="button" onClick={onAction}>
-          {action}
-        </button>
-      </div>
+      <div className="ly-notice__actions">{actions}</div>
     </div>
   );
 }
 
 export function HomePage() {
-  const balance = useBalance();
+  const viewer = useViewer();
   const directory = useSageDirectory();
-  const sages = directory.data?.sages ?? [];
+  const [expanded, setExpanded] = useState(false);
+  const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
+
+  useEffect(() => {
+    if (notice === null) return;
+    const timer = window.setTimeout(() => {
+      setNotice(null);
+    }, UNAVAILABLE_NOTICE_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [notice]);
+
+  const data = directory.data;
+  const sages = data?.sages ?? [];
   const seats = pickSagesByIds(sages, ROUNDTABLE_SEAT_IDS);
-  const firstScreen = sages.slice(0, WALL_FIRST_SCREEN);
+  const quotaInsufficient = isQuotaInsufficient(viewer);
+  const hasDirectory = data !== undefined && sages.length > 0;
+  const stale = directory.isError && sages.length > 0;
+  const visibleSages = expanded ? sages : sages.slice(0, WALL_FIRST_SCREEN);
 
   const reload = () => {
     void directory.refetch();
   };
 
+  const toggleExpanded = () => {
+    setExpanded((value) => !value);
+  };
+
+  const showUnavailable = () => {
+    setNotice({ id: Date.now(), text: '这位智者暂时不在' });
+  };
+
   return (
     <div className="app">
-      <AppBar title="论鱼" logoSrc={logoUrl} right={<BalanceBadge balance={balance} />} />
-      <div className="scroll">
+      <AppBar title="论鱼" logoSrc={logoUrl} right={<BalanceBadge viewer={viewer} />} />
+      <div className="scroll" role="main">
         <div className="ly-page">
           <section className="ly-home__hero">
             <h1 className="ly-home__title">把最伟大的头脑请到同一张桌前</h1>
             <p className="ly-home__lede">43 位智者。一对一深聊用来想清楚，多智者同桌用来看全面。</p>
           </section>
 
-          {/* 输入位与圆桌主行动的跳转属于议题 10，本轮只落主态。 */}
-          <button className="ly-ask" type="button">
-            <span className="ly-ask__text">先写一句你想聊的话题</span>
+          {/* 输入位跳提题页属于议题 10；鱼元不足时点它打开补额抽屉属于额度议题。 */}
+          <button className={quotaInsufficient ? 'ly-ask is-dashed' : 'ly-ask'} type="button">
+            <span className="ly-ask__text">
+              {quotaInsufficient ? '鱼元用完了，补额后可以继续' : '先写一句你想聊的话题'}
+            </span>
             <span className="ly-ask__arrow">
               <svg className="od-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
                 <path d="M8 4.5 13.5 10 8 15.5" />
@@ -78,37 +107,83 @@ export function HomePage() {
             </span>
           </button>
 
-          <RoundTableCard seats={seats} />
+          {viewer.authed ? null : (
+            <div className="ly-guestbar">
+              <span className="ly-guestbar__text">还可免费体验 {viewer.guestRemaining} 次</span>
+              {/* 登录动作属于议题 14，本轮只渲染入口。 */}
+              <button className="ly-link" type="button">
+                登录
+              </button>
+            </div>
+          )}
+
+          <RoundTableCard seats={seats} quotaInsufficient={quotaInsufficient} />
 
           <section className="ly-section">
-            <div className="ly-section__head">
-              <h2 className="ly-section__title">今天想和谁论见</h2>
-              {directory.data === undefined ? null : (
-                // 墙内展开与其余五态属于议题 04。
-                <button className="ly-section__more" type="button">
-                  全部 {directory.data.total} 位
+            {hasDirectory && data !== undefined ? (
+              <div className="ly-section__head">
+                <h2 className="ly-section__title">今天想和谁论见</h2>
+                <button
+                  className="ly-section__more"
+                  type="button"
+                  aria-expanded={expanded}
+                  onClick={toggleExpanded}
+                >
+                  {expanded ? '收起' : `全部 ${String(data.total)} 位`}
                 </button>
-              )}
-            </div>
+              </div>
+            ) : null}
 
             {directory.isPending ? <WallLoading /> : null}
+
             {directory.isError ? (
-              <WallProblem
-                title="智者名单没取到"
-                message="网络断了。点重试再取一次。"
-                action="重试"
-                onAction={reload}
-              />
+              stale ? (
+                <>
+                  <WallNotice
+                    alert
+                    title="智者名单没取到"
+                    message="网络断了。上一次看到的一批还在，点重试再取一次。"
+                    actions={
+                      <>
+                        <button className="ly-btn ly-btn--ghost" type="button" onClick={reload}>
+                          重试
+                        </button>
+                        {/* 进入上次会话属于会话上下文议题，本轮只渲染出口。 */}
+                        <button className="ly-btn ly-btn--quiet" type="button">
+                          先聊上次的
+                        </button>
+                      </>
+                    }
+                  />
+                  <SageWall sages={visibleSages} stale onUnavailable={showUnavailable} />
+                </>
+              ) : (
+                <WallNotice
+                  alert
+                  title="智者名单没取到"
+                  message="网络断了。点重试再取一次。"
+                  actions={
+                    <button className="ly-btn ly-btn--ghost" type="button" onClick={reload}>
+                      重试
+                    </button>
+                  }
+                />
+              )
             ) : null}
+
             {directory.isSuccess && sages.length === 0 ? (
-              <WallProblem
+              <WallNotice
                 title="智者还没到位"
-                message="名单是空的。重新载入一次试试。"
-                action="重新载入"
-                onAction={reload}
+                message="这一批没有可论见的智者。稍后再来，或者先自己写一句话题开一场圆桌。"
+                actions={
+                  <button className="ly-btn ly-btn--ghost" type="button" onClick={reload}>
+                    重新载入
+                  </button>
+                }
               />
             ) : null}
-            {directory.isSuccess && sages.length > 0 ? <SageWall sages={firstScreen} /> : null}
+
+            {directory.isSuccess && sages.length > 0 ? <SageWall sages={visibleSages} /> : null}
           </section>
 
           <footer className="ly-foot">
@@ -118,6 +193,11 @@ export function HomePage() {
           </footer>
         </div>
       </div>
+      {notice === null ? null : (
+        <div className="toast" role="alert">
+          {notice.text}
+        </div>
+      )}
     </div>
   );
 }
