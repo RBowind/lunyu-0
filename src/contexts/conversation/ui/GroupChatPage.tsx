@@ -1,8 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { Navigate, useLocation, useParams } from 'react-router';
 import { ProfileDialog, useRefreshViewer, useViewer } from '../../account/ui';
 import { isQuotaInsufficient } from '../../account/domain/viewer';
 import { useSageDirectory } from '../../catalog/ui/useSageDirectory';
+import { mergeMessagePages } from '../app/conversation';
 import { resolvePortrait } from '../../catalog/ui/portraitAssets';
 import type { Sage } from '../../catalog/domain/sage';
 import type { Message } from '../domain/message';
@@ -22,6 +31,8 @@ const MENTION_TITLE = '点名一位智者';
 const MENTION_TEXT = '只有被点到的一位接过这一问，阵容不变。';
 const MAX_INPUT = 1000;
 const CUT_INLINE_TEXT = '他的部分已经保留。可以让下一位接着说，也可以只重试他。';
+// 距顶 80px 内取更早一页：触屏滑动到底，键盘与读屏用线程顶部的按钮。
+const EARLIER_TRIGGER_PX = 80;
 
 // 同一会话的自动开桌只跑一次，避免开发态重复挂载时重复开轮。
 const autoStartedConversations = new Set<string>();
@@ -74,7 +85,9 @@ function Roster({ seats, live }: { seats: readonly SeatAssignment[]; live: boole
         {seats.map((seat) => {
           const sage = sages.find((item) => item.id === seat.sageId);
           const portrait = resolvePortrait(
-            sage === undefined ? `assets/portraits/sage-${String(seat.sageId)}.webp` : sage.portraitUrl,
+            sage === undefined
+              ? `assets/portraits/sage-${String(seat.sageId)}.webp`
+              : sage.portraitUrl,
           );
           return portrait === undefined ? null : (
             <img key={seat.seat} src={portrait} alt="" width={26} height={26} />
@@ -122,11 +135,15 @@ function GroupTurnView({
   const portrait = sage === undefined ? undefined : resolvePortrait(sage.portraitUrl);
   const speaking = status === 'speaking';
   const cut = status === 'cut';
-  const label = speaking ? '正在说' : status === 'thinking' ? '思考中' : cut ? '这一位没说完' : null;
+  const label = speaking
+    ? '正在说'
+    : status === 'thinking'
+      ? '思考中'
+      : cut
+        ? '这一位没说完'
+        : null;
   return (
-    <article
-      className={`ly-turn${speaking ? ' is-speaking' : ''}${cut ? ' is-cut' : ''}`}
-    >
+    <article className={`ly-turn${speaking ? ' is-speaking' : ''}${cut ? ' is-cut' : ''}`}>
       <div className="ly-turn__head">
         {portrait === undefined ? (
           <span className="ly-turn__portrait" aria-hidden="true" />
@@ -188,13 +205,7 @@ function MentionSheet({
                 {portrait === undefined ? (
                   <span className="ly-sage__portrait" aria-hidden="true" />
                 ) : (
-                  <img
-                    className="ly-sage__portrait"
-                    src={portrait}
-                    alt=""
-                    width={76}
-                    height={76}
-                  />
+                  <img className="ly-sage__portrait" src={portrait} alt="" width={76} height={76} />
                 )}
                 <span className="ly-sage__name">{sage?.name ?? `第 ${String(seat.seat)} 位`}</span>
               </button>
@@ -305,10 +316,7 @@ export function GroupChatPage() {
   const onQuotaExhausted = useCallback(() => {
     setQuotaExhausted(true);
   }, []);
-  const persisted = useMemo(
-    () => (messages.data?.pages ?? []).flatMap((page) => page.items),
-    [messages.data],
-  );
+  const persisted = useMemo(() => mergeMessagePages(messages.data?.pages ?? []), [messages.data]);
   const persistedSeats = useMemo(() => deriveSeats(persisted), [persisted]);
   const { state, send, retry, retrySeat, nextSeat, stop } = useGroupRound({
     conversationId,
@@ -322,6 +330,7 @@ export function GroupChatPage() {
   const [mentionTarget, setMentionTarget] = useState<SeatAssignment | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const autoStarted = useRef(false);
+  const anchorRef = useRef<{ scrollTop: number; scrollHeight: number; count: number } | null>(null);
 
   const viewer = useViewer();
   const quotaInsufficient = isQuotaInsufficient(viewer);
@@ -370,13 +379,48 @@ export function GroupChatPage() {
     send,
   ]);
 
+  // 只在最新一条变化时落到底部；往顶部拼接更早消息不改变最后一条，因此不会把视线拽走。
+  const lastPersistedID = persisted.at(-1)?.id ?? null;
   useEffect(() => {
     const element = scrollRef.current;
     if (element === null) return;
     if (typeof element.scrollTo === 'function') {
       element.scrollTo({ top: element.scrollHeight });
     }
-  }, [persisted.length, state.turns, active]);
+  }, [lastPersistedID, state.turns, active]);
+
+  const loadEarlier = () => {
+    const element = scrollRef.current;
+    if (messages.hasNextPage !== true || messages.isFetchingNextPage) return;
+    if (element !== null) {
+      anchorRef.current = {
+        scrollTop: element.scrollTop,
+        scrollHeight: element.scrollHeight,
+        count: persisted.length,
+      };
+    }
+    void messages.fetchNextPage();
+  };
+
+  const handleScroll = () => {
+    const element = scrollRef.current;
+    if (element === null || element.scrollTop > EARLIER_TRIGGER_PX) return;
+    loadEarlier();
+  };
+
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current;
+    const element = scrollRef.current;
+    if (anchor === null || element === null || persisted.length === anchor.count) return;
+    anchorRef.current = null;
+    const grown = element.scrollHeight - anchor.scrollHeight;
+    const top = anchor.scrollTop + (grown > 0 ? grown : 0);
+    if (typeof element.scrollTo === 'function') {
+      element.scrollTo({ top });
+    } else {
+      element.scrollTop = top;
+    }
+  }, [persisted.length]);
 
   const sageByID = useMemo(
     () => new Map((directory.data?.sages ?? []).map((sage) => [sage.id, sage])),
@@ -457,10 +501,39 @@ export function GroupChatPage() {
     );
   } else {
     body = (
-      <div className="scroll" ref={scrollRef}>
+      <div className="scroll" ref={scrollRef} onScroll={handleScroll}>
         {matching ? <MatchingRoster /> : null}
         {matching || seats === null ? null : <Roster seats={seats} live={streaming} />}
         <div className="ly-thread">
+          {messages.hasNextPage === true ? (
+            <div className="ly-thread__earlier">
+              <button
+                className="ly-btn ly-btn--ghost"
+                type="button"
+                disabled={messages.isFetchingNextPage}
+                onClick={loadEarlier}
+              >
+                看更早的
+              </button>
+              {messages.isFetchingNextPage ? (
+                <p className="ly-thread__earlier-hint" role="status">
+                  正在取更早的消息
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {messages.isFetchNextPageError ? (
+            <div className="ly-thread__earlier">
+              <div className="ly-inline" role="alert">
+                <p className="ly-inline__text">更早的消息没取到。点重试只重取这一页。</p>
+                <div className="ly-inline__actions">
+                  <button className="ly-btn ly-btn--ghost" type="button" onClick={loadEarlier}>
+                    重试
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : null}
           {topic === undefined || topic === '' ? null : (
             <div className="ly-thread__card">
               <h2>今天的问题</h2>
@@ -524,8 +597,7 @@ export function GroupChatPage() {
     );
   }
 
-  const canCompose =
-    failure === null && !matching && seats !== null && seats.length > 0;
+  const canCompose = failure === null && !matching && seats !== null && seats.length > 0;
   const canMention = seats !== null && seats.length > 0;
 
   // 余额不足一条时输入位转虚线，主行动变补额。
