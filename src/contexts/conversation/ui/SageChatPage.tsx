@@ -610,7 +610,7 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
           <button
             className="ly-iconbtn ly-iconbtn--send"
             type="button"
-            aria-label={composerText}
+            aria-label="发送"
             onClick={() => {
               submit();
             }}
