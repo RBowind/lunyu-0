@@ -6,8 +6,6 @@
 
 ```
 docs/prd.md          产品需求：定位、使用者、术语、范围、三屏需求、额度、口径
-docs/decisions.md    决策记录：为什么取这个值、否掉了什么、后果
-docs/DEVIATIONS.md   对团队基线的偏离与偿还计划
 design/screens.md    十八个画面与组件库的清单
 design/source/       从 Open Design 导出的设计源（只读，勿手改）
 design/baseline/     每个画面的基准图
@@ -16,7 +14,7 @@ tools/gate.mjs       提交前检查
 
 ## 上游
 
-团队基线在 `../team-baseline/`：`architecture.md`、`ui-design.md`、`dev.md`。三份与项目无关，任何项目先读它们，本项目只写具体化与偏离。
+团队基线在 `../team-baseline/`：先读 `README.md` 的 §2 到 §4，再读 `dev.md`、`ui-design.md`、`architecture.md`。本项目只写具体值与适用范围。
 
 ## 怎么读
 
