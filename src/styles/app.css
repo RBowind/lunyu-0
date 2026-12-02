@@ -1,0 +1,40 @@
+@layer reset, base, tokens, components, utilities;
+
+@import '../../design/source/tokens.css' layer(tokens);
+@import '../../design/source/components.css' layer(components);
+@import '../../design/source/prototype.css' layer(components);
+
+@layer utilities {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  #root {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .app {
+    height: 100dvh;
+  }
+
+  .scroll {
+    padding: 0;
+    gap: 0;
+  }
+
+  .ly-appbar__logo {
+    display: block;
+  }
+
+  .ly-sage__portrait {
+    display: block;
+  }
+
+  a.ly-sage {
+    color: inherit;
+    text-decoration: none;
+  }
+}
