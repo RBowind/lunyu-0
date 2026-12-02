@@ -1,16 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { Link, useParams } from 'react-router';
 import { BalanceBadge, useViewer } from '../../account/ui';
 import { useSageDirectory } from '../../catalog/ui/useSageDirectory';
 import { resolvePortrait } from '../../catalog/ui/portraitAssets';
 import type { Sage } from '../../catalog/domain/sage';
 import type { Message } from '../domain/message';
-import { ConversationError } from '../app/conversation';
+import { ConversationError, mergeMessagePages } from '../app/conversation';
 import { useConversationMessages, useOpenConversation } from './useConversation';
 import { useRoundStream } from './useRoundStream';
 
 const EMPTY_HINT = '先写一句再发送';
 const PLACEHOLDER = '说点什么';
+// 离顶部这么近就当作要往上翻，同时留出“看更早的”按钮给键盘与读屏。
+const EARLIER_TRIGGER_PX = 80;
 
 function BackIcon() {
   return (
@@ -81,10 +91,12 @@ function SageTurn({
   sage,
   content,
   status,
+  inline,
 }: {
   sage: Sage;
   content: string;
   status: Message['status'];
+  inline?: ReactNode;
 }) {
   const portrait = resolvePortrait(sage.portraitUrl);
   return (
@@ -101,7 +113,26 @@ function SageTurn({
         <span className="ly-turn__life">{sage.lifeLabel}</span>
       </div>
       <div className="ly-turn__body">{content}</div>
+      {inline}
     </article>
+  );
+}
+
+const CUT_INLINE_TEXT = '已经写出来的部分都保留着。重试会从断的地方接着答。';
+
+function CutInline({ onRetry, onAccept }: { onRetry: () => void; onAccept: () => void }) {
+  return (
+    <div className="ly-inline">
+      <p className="ly-inline__text">{CUT_INLINE_TEXT}</p>
+      <div className="ly-inline__actions">
+        <button className="ly-btn ly-btn--ghost" type="button" onClick={onRetry}>
+          重试
+        </button>
+        <button className="ly-btn ly-btn--quiet" type="button" onClick={onAccept}>
+          就这样吧
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -218,30 +249,79 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
   const conversationId = conversation.data?.conversationId;
   const messages = useConversationMessages(conversationId);
 
-  const refetchMessages = messages.refetch;
+  const refreshLatest = messages.refreshLatest;
   const onSettled = useCallback(async () => {
-    await refetchMessages();
-  }, [refetchMessages]);
+    await refreshLatest();
+  }, [refreshLatest]);
 
   const [guestExhausted, setGuestExhausted] = useState(false);
   const onGuestExhausted = useCallback(() => {
     setGuestExhausted(true);
   }, []);
-  const { state, send, stop } = useRoundStream({ conversationId, onSettled, onGuestExhausted });
+  const { state, send, stop, retry, accept } = useRoundStream({
+    conversationId,
+    onSettled,
+    onGuestExhausted,
+  });
   const [draft, setDraft] = useState('');
   const [hint, setHint] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  const persisted = messages.data?.items ?? [];
+  const pages = messages.data?.pages;
+  const merged = useMemo(() => mergeMessagePages(pages ?? []), [pages]);
+  const persisted = merged.filter(
+    (message) =>
+      state.status === 'idle' ||
+      (message.id !== state.messageId && message.id !== state.userMessageId),
+  );
+  const lastPersistedId = persisted.at(-1)?.id ?? null;
   const streaming = state.status === 'streaming';
+  const paused = state.status === 'paused';
+  const active = state.status !== 'idle';
 
+  const anchorRef = useRef<{ scrollTop: number; scrollHeight: number; count: number } | null>(null);
+
+  // 只在最新一条变化时落到底部；往顶部拼接更早消息不改变最后一条，因此不会把视线拽走。
   useEffect(() => {
     const element = scrollRef.current;
     if (element === null) return;
     if (typeof element.scrollTo === 'function') {
       element.scrollTo({ top: element.scrollHeight });
     }
-  }, [persisted.length, state.replyText, streaming]);
+  }, [lastPersistedId, state.replyText, streaming, paused]);
+
+  const loadEarlier = () => {
+    const element = scrollRef.current;
+    if (messages.hasNextPage !== true || messages.isFetchingNextPage) return;
+    if (element !== null) {
+      anchorRef.current = {
+        scrollTop: element.scrollTop,
+        scrollHeight: element.scrollHeight,
+        count: persisted.length,
+      };
+    }
+    void messages.fetchNextPage();
+  };
+
+  const handleScroll = () => {
+    const element = scrollRef.current;
+    if (element === null || element.scrollTop > EARLIER_TRIGGER_PX) return;
+    loadEarlier();
+  };
+
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current;
+    const element = scrollRef.current;
+    if (anchor === null || element === null || persisted.length === anchor.count) return;
+    anchorRef.current = null;
+    const grown = element.scrollHeight - anchor.scrollHeight;
+    const top = anchor.scrollTop + (grown > 0 ? grown : 0);
+    if (typeof element.scrollTo === 'function') {
+      element.scrollTo({ top });
+    } else {
+      element.scrollTop = top;
+    }
+  }, [persisted.length]);
 
   const submit = (forced?: string) => {
     if (streaming) return;
@@ -309,19 +389,30 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
         <ThreadSkeleton />
       </div>
     );
-  } else if (messages.isError) {
-    body = (
-      <Notice
-        title="历史记录没取到"
-        message="网络断了。点重试再取一次。"
-        actionLabel="重试"
-        onAction={reload}
-      />
-    );
-  } else if (sage !== undefined) {
-    const empty = persisted.length === 0 && !streaming;
+  } else if (messages.isError && persisted.length === 0) {
+    // 与断流同一套行内说明：正文区还在原处，只把取历史这件事说清楚，并且重试只重取历史。
     body = (
       <div className="scroll" ref={scrollRef}>
+        <div className="ly-thread">
+          <article className="ly-turn is-cut">
+            <div className="ly-inline" role="alert">
+              <p className="ly-inline__text">
+                历史记录没取到。重试只重新取历史，不会新开对话。
+              </p>
+              <div className="ly-inline__actions">
+                <button className="ly-btn ly-btn--ghost" type="button" onClick={reload}>
+                  重试
+                </button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    );
+  } else if (sage !== undefined) {
+    const empty = persisted.length === 0 && !active;
+    body = (
+      <div className="scroll" ref={scrollRef} onScroll={handleScroll}>
         {empty ? (
           <Cover
             sage={sage}
@@ -331,6 +422,39 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
           />
         ) : (
           <div className="ly-thread">
+            {messages.hasNextPage === true ? (
+              <div className="ly-thread__earlier">
+                <button
+                  className="ly-btn ly-btn--ghost"
+                  type="button"
+                  disabled={messages.isFetchingNextPage}
+                  onClick={loadEarlier}
+                >
+                  看更早的
+                </button>
+                {messages.isFetchingNextPage ? (
+                  <p className="ly-thread__earlier-hint" role="status">
+                    正在取更早的消息
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            {messages.isFetchNextPageError ? (
+              <div className="ly-thread__earlier">
+                <div className="ly-inline" role="alert">
+                  <p className="ly-inline__text">更早的消息没取到。点重试只重取这一页。</p>
+                  <div className="ly-inline__actions">
+                    <button
+                      className="ly-btn ly-btn--ghost"
+                      type="button"
+                      onClick={loadEarlier}
+                    >
+                      重试
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
             {persisted.map((message) => {
               if (message.role === 'user') {
                 return <MineTurn key={message.id} content={message.content} />;
@@ -346,10 +470,26 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
                 />
               );
             })}
-            {streaming ? (
+            {active ? (
               <>
                 <MineTurn content={state.userText} />
-                <SageTurn sage={sage} content={state.replyText} status={state.replyStatus} />
+                <SageTurn
+                  sage={sage}
+                  content={state.replyText}
+                  status={state.replyStatus}
+                  inline={
+                    paused ? (
+                      <CutInline
+                        onRetry={() => {
+                          void retry();
+                        }}
+                        onAccept={() => {
+                          void accept();
+                        }}
+                      />
+                    ) : undefined
+                  }
+                />
               </>
             ) : null}
           </div>

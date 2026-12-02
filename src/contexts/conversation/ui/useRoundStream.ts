@@ -1,10 +1,13 @@
 import { useCallback, useRef, useState } from 'react';
-import { ConversationError, isAbortError } from '../app/conversation';
+import { ConversationError, isAbortError, type ContinueAction } from '../app/conversation';
 import type { MessageStatus } from '../domain/message';
 import { useConversationPort } from './conversationProvider';
 
 export type RoundState = {
-  readonly status: 'idle' | 'streaming';
+  readonly status: 'idle' | 'streaming' | 'paused';
+  readonly roundId: string | null;
+  readonly messageId: string | null;
+  readonly userMessageId: string | null;
   readonly userText: string;
   readonly replyText: string;
   readonly replyStatus: MessageStatus;
@@ -13,11 +16,16 @@ export type RoundState = {
 
 const idleState: RoundState = {
   status: 'idle',
+  roundId: null,
+  messageId: null,
+  userMessageId: null,
   userText: '',
   replyText: '',
   replyStatus: 'thinking',
   failure: null,
 };
+
+const CUT_FAILURE = '这一轮没接住，已写的内容都留着。';
 
 function newRequestId(): string {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
@@ -42,25 +50,23 @@ export function useRoundStream({
   const port = useConversationPort();
   const [state, setState] = useState<RoundState>(idleState);
   const controllerRef = useRef<AbortController | null>(null);
-  const sendingRef = useRef(false);
+  const busyRef = useRef(false);
 
   const send = useCallback(
     async (raw: string) => {
-      if (conversationId === undefined || sendingRef.current) return;
+      if (conversationId === undefined || busyRef.current) return;
       const text = Array.from(raw.trim()).slice(0, 1000).join('');
       if (text === '') return;
-      sendingRef.current = true;
+      busyRef.current = true;
       const controller = new AbortController();
       controllerRef.current = controller;
-      setState({
-        status: 'streaming',
-        userText: text,
-        replyText: '',
-        replyStatus: 'thinking',
-        failure: null,
-      });
+      setState({ ...idleState, status: 'streaming', userText: text });
 
+      let roundId: string | null = null;
+      let messageId: string | null = null;
+      let userMessageId: string | null = null;
       let finalStatus: MessageStatus = 'cut';
+      let cut = false;
       let guestExhausted = false;
       try {
         for await (const event of port.startRound({
@@ -69,7 +75,12 @@ export function useRoundStream({
           input: text,
           signal: controller.signal,
         })) {
+          if (event.type === 'ack') {
+            roundId = event.roundId;
+            userMessageId = event.userMessageId;
+          }
           if (event.type === 'delta') {
+            messageId = event.messageId;
             setState((current) =>
               current.status === 'streaming'
                 ? {
@@ -81,9 +92,12 @@ export function useRoundStream({
             );
           }
           if (event.type === 'seat_done') {
+            messageId = event.messageId;
             finalStatus = event.status;
+            if (event.status === 'cut') cut = true;
           }
           if (event.type === 'error') {
+            cut = true;
             finalStatus = 'cut';
             setState((current) =>
               current.status === 'streaming'
@@ -93,26 +107,46 @@ export function useRoundStream({
           }
         }
       } catch (error) {
-        if (isAbortError(error)) {
-          finalStatus = 'cut';
-        } else if (error instanceof ConversationError && error.code === 'guest-exhausted') {
+        if (error instanceof ConversationError && error.code === 'guest-exhausted') {
           guestExhausted = true;
         } else {
+          if (!isAbortError(error)) {
+            setState((current) =>
+              current.status === 'streaming'
+                ? { ...current, failure: CUT_FAILURE, replyStatus: 'cut' }
+                : current,
+            );
+          }
+          cut = true;
           finalStatus = 'cut';
-          setState((current) =>
-            current.status === 'streaming'
-              ? { ...current, failure: '这一轮没接住，已写的内容都留着。', replyStatus: 'cut' }
-              : current,
-          );
         }
       }
 
       // 次数用尽时服务端没有建轮，本轮直接结束，不往对话流里写错误。
       if (guestExhausted) {
         controllerRef.current = null;
-        sendingRef.current = false;
+        busyRef.current = false;
         setState(idleState);
         onGuestExhausted?.();
+        return;
+      }
+
+      // 断流后停在原处，等使用者选「重试」或「就这样吧」，不自动重连。
+      if (cut && roundId !== null && messageId !== null) {
+        setState((current) =>
+          current.status === 'streaming'
+            ? {
+                ...current,
+                status: 'paused',
+                roundId,
+                messageId,
+                userMessageId,
+                replyStatus: 'cut',
+              }
+            : current,
+        );
+        controllerRef.current = null;
+        busyRef.current = false;
         return;
       }
 
@@ -125,7 +159,7 @@ export function useRoundStream({
       await delay(120);
       await onSettled();
       controllerRef.current = null;
-      sendingRef.current = false;
+      busyRef.current = false;
       setState(idleState);
     },
     [conversationId, onGuestExhausted, onSettled, port],
@@ -135,5 +169,88 @@ export function useRoundStream({
     controllerRef.current?.abort();
   }, []);
 
-  return { state, send, stop };
+  const runContinue = useCallback(
+    async (action: ContinueAction, snapshot: RoundState) => {
+      if (busyRef.current || snapshot.status !== 'paused' || snapshot.roundId === null) return;
+      if (action === 'retry' && snapshot.messageId === null) return;
+      busyRef.current = true;
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      setState((current) => ({
+        ...current,
+        status: 'streaming',
+        replyStatus: action === 'retry' ? 'speaking' : 'cut',
+        failure: null,
+      }));
+
+      let cut = false;
+      try {
+        const targetMessageId = action === 'retry' ? snapshot.messageId : null;
+        for await (const event of port.continueRound({
+          roundId: snapshot.roundId,
+          action,
+          signal: controller.signal,
+          ...(targetMessageId === null ? {} : { messageId: targetMessageId }),
+        })) {
+          if (event.type === 'delta') {
+            setState((current) =>
+              current.status === 'streaming'
+                ? {
+                    ...current,
+                    replyText: current.replyText + event.text,
+                    replyStatus: 'speaking',
+                  }
+                : current,
+            );
+          }
+          if (event.type === 'seat_done' && event.status === 'cut') {
+            cut = true;
+            setState((current) =>
+              current.status === 'streaming' ? { ...current, replyStatus: 'cut' } : current,
+            );
+          }
+          if (event.type === 'error') {
+            cut = true;
+            setState((current) =>
+              current.status === 'streaming'
+                ? { ...current, failure: event.message, replyStatus: 'cut' }
+                : current,
+            );
+          }
+        }
+      } catch (error) {
+        cut = true;
+        if (!isAbortError(error)) {
+          setState((current) =>
+            current.status === 'streaming'
+              ? { ...current, failure: CUT_FAILURE, replyStatus: 'cut' }
+              : current,
+          );
+        }
+      }
+
+      if (cut) {
+        setState((current) =>
+          current.status === 'streaming'
+            ? { ...current, status: 'paused', replyStatus: 'cut' }
+            : current,
+        );
+        controllerRef.current = null;
+        busyRef.current = false;
+        return;
+      }
+
+      await delay(120);
+      await onSettled();
+      controllerRef.current = null;
+      busyRef.current = false;
+      setState(idleState);
+    },
+    [onSettled, port],
+  );
+
+  const retry = useCallback(() => runContinue('retry', state), [runContinue, state]);
+  const accept = useCallback(() => runContinue('next', state), [runContinue, state]);
+
+  return { state, send, stop, retry, accept };
 }

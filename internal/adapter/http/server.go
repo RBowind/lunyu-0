@@ -22,11 +22,12 @@ type ReadyChecker interface {
 	Ping(ctx context.Context) error
 }
 
-// ConversationUseCases 是会话上下文在 HTTP 层的三个入口。
+// ConversationUseCases 是会话上下文在 HTTP 层的入口。
 type ConversationUseCases struct {
 	Open     *conversationapp.OpenConversation
 	Messages *conversationapp.ListMessages
 	Rounds   *conversationapp.StartRound
+	Continue *conversationapp.ContinueRound
 }
 
 // Server 持有路由、用例与日志。
@@ -60,6 +61,9 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("POST /api/v1/conversations", s.openConversation)
 		mux.HandleFunc("GET /api/v1/conversations/{id}/messages", s.listMessages)
 		mux.HandleFunc("POST /api/v1/conversations/{id}/rounds", s.startRound)
+		if s.conversations.Continue != nil {
+			mux.HandleFunc("POST /api/v1/rounds/{id}/continue", s.continueRound)
+		}
 	}
 	mux.HandleFunc("GET /livez", s.liveness)
 	mux.HandleFunc("GET /readyz", s.readiness)

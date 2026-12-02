@@ -74,6 +74,7 @@ func run() error {
 		Open:     conversationapp.NewOpenConversation(conversationRepository, conversationSages, clock.System{}),
 		Messages: conversationapp.NewListMessages(conversationRepository),
 		Rounds:   conversationapp.NewStartRound(conversationRepository, conversationSages, generator, clock.System{}, guestQuota),
+		Continue: conversationapp.NewContinueRound(conversationRepository, conversationSages, generator, clock.System{}),
 	}
 
 	server := &http.Server{
