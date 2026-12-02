@@ -16,4 +16,6 @@ var (
 	ErrUnsupportedTrigger = errors.New("unsupported trigger")
 	// ErrUnsupportedKind 表示本轮还不支持的会话类型。
 	ErrUnsupportedKind = errors.New("unsupported kind")
+	// ErrProfileIncomplete 表示账号还没填完资料，不能开轮。
+	ErrProfileIncomplete = errors.New("profile incomplete")
 )

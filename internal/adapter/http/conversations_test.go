@@ -22,21 +22,21 @@ import (
 )
 
 type fakeStore struct {
-	mu             sync.Mutex
-	conversations  map[string]conversation.Conversation
-	latest         conversation.Conversation
-	latestFound    bool
-	roundsByKey    map[string]conversation.Round
-	generating     map[string]string
-	rounds         map[string]conversation.Round
-	messages       map[string]conversation.Message
-	messageOrder   []string
-	list           []conversation.Message
-	listCalls      int
-	finalized      map[string]conversation.MessageStatus
-	paused         []string
-	settled        map[string]conversation.RoundStatus
-	charged        map[string]int
+	mu            sync.Mutex
+	conversations map[string]conversation.Conversation
+	latest        conversation.Conversation
+	latestFound   bool
+	roundsByKey   map[string]conversation.Round
+	generating    map[string]string
+	rounds        map[string]conversation.Round
+	messages      map[string]conversation.Message
+	messageOrder  []string
+	list          []conversation.Message
+	listCalls     int
+	finalized     map[string]conversation.MessageStatus
+	paused        []string
+	settled       map[string]conversation.RoundStatus
+	charged       map[string]int
 }
 
 func newFakeStore() *fakeStore {
@@ -179,6 +179,12 @@ func (s *fakeStore) pauseCount() int {
 	return len(s.paused)
 }
 
+func (s *fakeStore) roundCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.rounds)
+}
+
 func (s *fakeStore) settledCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -197,12 +203,24 @@ func (s staticSages) OnlineSage(_ context.Context, _ int) (app.SageProfile, erro
 	return s.profile, nil
 }
 
-func newConversationAPI(store *fakeStore, sages app.SageDirectory, generator app.Generator) *httptest.Server {
+type staticProfiles struct {
+	completed bool
+	err       error
+}
+
+func (s staticProfiles) ProfileCompleted(_ context.Context, _ string) (bool, error) {
+	if s.err != nil {
+		return false, s.err
+	}
+	return s.completed, nil
+}
+
+func newConversationAPI(store *fakeStore, sages app.SageDirectory, profiles app.ProfileGate, generator app.Generator) *httptest.Server {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	useCases := apihandler.ConversationUseCases{
 		Open:     app.NewOpenConversation(store, sages, fixedClock{}),
 		Messages: app.NewListMessages(store),
-		Rounds:   app.NewStartRound(store, sages, generator, fixedClock{}),
+		Rounds:   app.NewStartRound(store, sages, profiles, generator, fixedClock{}),
 	}
 	handler := apihandler.NewServerWithConversations(&fakeLister{}, &fakeReady{}, useCases, logger).Handler()
 	return httptest.NewServer(handler)
@@ -278,6 +296,7 @@ var _ = Describe("会话接口", func() {
 		store.conversations["conv-1"] = singleRow()
 		api = newConversationAPI(store,
 			staticSages{profile: app.SageProfile{ID: 3, Name: "孔子", Persona: "你是孔子。"}},
+			staticProfiles{completed: true},
 			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}),
 		)
 	})
@@ -323,6 +342,7 @@ var _ = Describe("会话接口", func() {
 	It("智者不在线时返回 SAGE_OFFLINE", func() {
 		api.Close()
 		api = newConversationAPI(store, staticSages{err: app.ErrSageOffline},
+			staticProfiles{completed: true},
 			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}))
 
 		response, err := postJSON(api.URL+"/api/v1/conversations", `{"kind":"single","sageId":99}`, accountHeaders)
@@ -468,6 +488,27 @@ var _ = Describe("会话接口", func() {
 		Expect(response.StatusCode).To(Equal(http.StatusConflict))
 	})
 
+	It("资料没填完时开轮返回 403 PROFILE_INCOMPLETE 且不建轮", func() {
+		api.Close()
+		api = newConversationAPI(store,
+			staticSages{profile: app.SageProfile{ID: 3, Name: "孔子"}},
+			staticProfiles{completed: false},
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}))
+
+		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
+			"{\"requestId\":\"req-profile\",\"input\":\"还没填资料\"}", accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusForbidden))
+		var body struct {
+			Code string `json:"code"`
+		}
+		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
+		Expect(body.Code).To(Equal("PROFILE_INCOMPLETE"))
+		Expect(store.roundCount()).To(BeZero())
+	})
+
 	It("空输入返回 400 INVALID_INPUT", func() {
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
 			`{"requestId":"req-3","input":"   "}`, accountHeaders)
@@ -481,6 +522,7 @@ var _ = Describe("会话接口", func() {
 		api.Close()
 		api = newConversationAPI(store,
 			staticSages{profile: app.SageProfile{ID: 3, Name: "孔子"}},
+			staticProfiles{completed: true},
 			fake.New(fake.Config{FirstTokenDelay: time.Millisecond, Empty: true}))
 
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
@@ -502,6 +544,7 @@ var _ = Describe("会话接口", func() {
 		api.Close()
 		api = newConversationAPI(store,
 			staticSages{profile: app.SageProfile{ID: 3, Name: "孔子"}},
+			staticProfiles{completed: true},
 			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}))
 
 		ctx, cancel := context.WithCancel(context.Background())

@@ -224,6 +224,9 @@ func (s *Server) writeConversationError(w http.ResponseWriter, r *http.Request, 
 	case errors.Is(err, conversationapp.ErrRoundInProgress):
 		status = http.StatusConflict
 		body = errorResponse{Code: "ROUND_IN_PROGRESS", Message: "这一轮还在生成"}
+	case errors.Is(err, conversationapp.ErrProfileIncomplete):
+		status = http.StatusForbidden
+		body = errorResponse{Code: "PROFILE_INCOMPLETE", Message: "先补上昵称与头像标记"}
 	case errors.Is(err, conversationapp.ErrInvalidInput):
 		status = http.StatusBadRequest
 		body = errorResponse{Code: "INVALID_INPUT", Message: "请求缺少必要字段"}

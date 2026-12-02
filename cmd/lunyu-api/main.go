@@ -16,6 +16,7 @@ import (
 	"lunyu/internal/adapter/llm/fake"
 	"lunyu/internal/adapter/memory"
 	"lunyu/internal/adapter/postgres"
+	accountapp "lunyu/internal/app/account"
 	app "lunyu/internal/app/catalog"
 	conversationapp "lunyu/internal/app/conversation"
 	"lunyu/internal/platform/clock"
@@ -61,6 +62,7 @@ func run() error {
 	useCase := app.NewListSages(postgres.NewSageRepository(pool), cache)
 
 	conversationRepository := postgres.NewConversationRepository(pool)
+	accountRepository := postgres.NewAccountRepository(pool)
 	conversationSages := postgres.NewConversationSageDirectory(pool)
 	generator := fake.New(fake.Config{
 		FirstTokenDelay: cfg.LLM.FirstTokenDelay,
@@ -70,13 +72,17 @@ func run() error {
 	conversationUseCases := apihandler.ConversationUseCases{
 		Open:     conversationapp.NewOpenConversation(conversationRepository, conversationSages, clock.System{}),
 		Messages: conversationapp.NewListMessages(conversationRepository),
-		Rounds:   conversationapp.NewStartRound(conversationRepository, conversationSages, generator, clock.System{}),
+		Rounds:   conversationapp.NewStartRound(conversationRepository, conversationSages, accountRepository, generator, clock.System{}),
+	}
+	accountUseCases := apihandler.AccountUseCases{
+		Ensure:   accountapp.NewEnsureAccount(accountRepository, clock.System{}),
+		Complete: accountapp.NewCompleteProfile(accountRepository, clock.System{}),
 	}
 
 	server := &http.Server{
 		Addr: cfg.HTTPAddr,
-		Handler: apihandler.NewServerWithConversations(
-			useCase, pool, conversationUseCases, logger,
+		Handler: apihandler.NewServerWithAccounts(
+			useCase, pool, conversationUseCases, accountUseCases, memory.NewStubGuestQuota(), logger,
 		).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

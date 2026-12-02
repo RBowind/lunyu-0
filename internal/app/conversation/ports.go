@@ -26,6 +26,11 @@ type SageDirectory interface {
 	OnlineSage(ctx context.Context, id int) (SageProfile, error)
 }
 
+// ProfileGate 判定账号是否已补齐资料；未登录的游客不经过这道关。
+type ProfileGate interface {
+	ProfileCompleted(ctx context.Context, accountRef string) (bool, error)
+}
+
 // Delta 是生成器送出的一片正文；Err 非空表示上游中断。
 type Delta struct {
 	Text string

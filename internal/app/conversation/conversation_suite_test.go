@@ -152,6 +152,20 @@ func (f *fakeSages) OnlineSage(_ context.Context, id int) (app.SageProfile, erro
 	return f.profile, nil
 }
 
+type fakeProfiles struct {
+	completed bool
+	calls     []string
+	err       error
+}
+
+func (f *fakeProfiles) ProfileCompleted(_ context.Context, accountRef string) (bool, error) {
+	f.calls = append(f.calls, accountRef)
+	if f.err != nil {
+		return false, f.err
+	}
+	return f.completed, nil
+}
+
 type fakeGenerator struct {
 	chunks []app.Delta
 	err    error
