@@ -78,6 +78,40 @@ describe('提题页', () => {
     expect(screen.getByRole('heading', { name: '开一场圆桌' })).toBeVisible();
   });
 
+  it('话题输入位声明 1000 字上限，计数跟着草稿走', async () => {
+    renderApp(['/group/new']);
+
+    const field = await screen.findByRole('textbox', { name: '先写一句你想聊的话题' });
+    expect(field).toHaveAttribute('maxlength', '1000');
+    expect(screen.getByText('0 / 1000')).toBeVisible();
+
+    await userEvent.type(field, '想清楚一件事');
+
+    expect(await screen.findByText('6 / 1000')).toBeVisible();
+  });
+
+  it('点示例话题把话题填进输入位', async () => {
+    renderApp(['/group/new']);
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: '一个人怎样才算真的把一件事想清楚了？' }),
+    );
+
+    expect(screen.getByRole('textbox', { name: '先写一句你想聊的话题' })).toHaveValue(
+      '一个人怎样才算真的把一件事想清楚了？',
+    );
+  });
+
+  it('写明「别人这样问」「开一场之后」与计费说明', async () => {
+    renderApp(['/group/new']);
+
+    expect(await screen.findByText('别人这样问')).toBeVisible();
+    expect(screen.getByText('开一场之后')).toBeVisible();
+    expect(
+      screen.getByText('圆桌按智者发言计费，轮末一次结清。中途停下，已经写出来的部分照旧保留。'),
+    ).toBeVisible();
+  });
+
   it('资料没填完时点开一场只弹资料浮层，不请求开桌', async () => {
     const { port, openCalls } = createFakePort({});
     renderApp(['/group/new'], {

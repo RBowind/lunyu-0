@@ -82,6 +82,30 @@ describe('首页主态', () => {
     expect(requests).toBe(1);
   });
 
+  it('点输入位进提题页，首页期间不发建会话请求', async () => {
+    let conversations = 0;
+    server.use(
+      http.get('*/api/v1/sages', () => HttpResponse.json(payload)),
+      http.post('*/api/v1/conversations', () => {
+        conversations += 1;
+        return HttpResponse.json({
+          conversationId: 'conv-group',
+          kind: 'group',
+          seats: null,
+          created: true,
+        });
+      }),
+    );
+    const user = userEvent.setup();
+
+    renderApp();
+
+    await user.click(await screen.findByRole('button', { name: '先写一句你想聊的话题' }));
+
+    expect(await screen.findByRole('heading', { name: '开一场圆桌' })).toBeVisible();
+    expect(conversations).toBe(0);
+  });
+
   it('目录响应不符合契约时给出可重试说明，不渲染空名单', async () => {
     useDirectory(() => HttpResponse.json({ total: 43, items: [] }));
 
@@ -132,6 +156,18 @@ describe('首页空态', () => {
 
     expect(await screen.findByRole('link', { name: /悉达多-乔达摩/ })).toBeVisible();
     expect(requests).toBe(2);
+  });
+
+  it('空态下输入位仍可点，进提题页', async () => {
+    useDirectory(() => HttpResponse.json({ total: 0, items: [] }));
+    const user = userEvent.setup();
+
+    renderApp();
+
+    await screen.findByText('智者还没到位');
+    await user.click(screen.getByRole('button', { name: '先写一句你想聊的话题' }));
+
+    expect(await screen.findByRole('heading', { name: '开一场圆桌' })).toBeVisible();
   });
 });
 
@@ -211,6 +247,40 @@ describe('首页鱼元不足态', () => {
     expect(screen.getByRole('button', { name: '补额' })).toBeVisible();
     expect(screen.queryByRole('button', { name: '组一场' })).not.toBeInTheDocument();
     expect(screen.getByText('20')).toBeVisible();
+  });
+
+  it('点虚线输入位弹出补额抽屉，留在首页', async () => {
+    useDirectory(() => HttpResponse.json(payload));
+    const user = userEvent.setup();
+
+    renderApp({ viewer: QUOTA_VIEWER });
+
+    await user.click(
+      await screen.findByRole('button', { name: /鱼元用完了，补额后可以继续/ }),
+    );
+
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByRole('textbox', { name: '兑换码' })).toBeVisible();
+    expect(
+      screen.getByRole('heading', { level: 1, name: '把最伟大的头脑请到同一张桌前' }),
+    ).toBeVisible();
+  });
+
+  it('点圆桌卡的「补额」弹出抽屉，留在首页', async () => {
+    useDirectory(() => HttpResponse.json(payload));
+    const user = userEvent.setup();
+
+    renderApp({ viewer: QUOTA_VIEWER });
+
+    await user.click(await screen.findByRole('button', { name: '补额' }));
+
+    const drawer = await screen.findByRole('dialog');
+    expect(
+      within(drawer).getByText('补额走邀请码或兑换码，不设充值。一个码只能用一次。'),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('heading', { level: 1, name: '把最伟大的头脑请到同一张桌前' }),
+    ).toBeVisible();
   });
 
   it('点「补额」打开抽屉，兑换成功后余额立即恢复', async () => {

@@ -41,6 +41,15 @@ export function voidInviteCode(code: string): void {
   runSQL('update invite_codes set status = ' + quote('void') + ' where code = ' + quote(code));
 }
 
+export function balanceFish(accountRef: string): number {
+  const raw = runSQL(
+    'select balance_fish from wallets where account_id = (select id from accounts where account_ref = ' +
+      quote(accountRef) +
+      ')',
+  );
+  return Number(raw);
+}
+
 export function setBalanceFish(accountRef: string, balanceFish: number): void {
   runSQL(
     'update wallets set balance_fish = ' +

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { balanceFish } from './fixtures/database';
 import { useExitIP } from './fixtures/exit';
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
@@ -45,6 +46,27 @@ async function signIn(page: Page) {
   await dialog.getByRole('button', { name: '完成' }).click();
   await expect(dialog).toBeHidden();
 }
+
+test('私聊按停止后，已经出首字的那条照计 40 鱼元', async ({ page }) => {
+  test.setTimeout(120_000);
+
+  await useExitIP(page);
+  await signIn(page);
+  const accountRef = await page.evaluate(
+    () => window.localStorage.getItem('lunyu.accountRef') ?? '',
+  );
+  expect(accountRef).not.toBe('');
+  const before = balanceFish(accountRef);
+
+  await page.getByRole('textbox', { name: '发送' }).fill('这段讲到一半我就停。');
+  await page.getByRole('button', { name: '发送' }).click();
+  await firstTextVisible(page);
+  await page.getByRole('button', { name: '停止' }).click();
+  await expect(page.getByRole('button', { name: '发送' })).toBeVisible({ timeout: 10_000 });
+
+  // 停掉之后这条已经出了首字，按一条计费，不退。
+  await expect.poll(() => balanceFish(accountRef)).toBe(before - 40);
+});
 
 test('私聊一轮逐字增长、可停止，首字 p95 不超过 2.5 秒', async ({ page }) => {
   test.setTimeout(180_000);

@@ -413,6 +413,22 @@ describe('群聊页', () => {
     expect(document.querySelector('.ly-balance')?.textContent).toBe('9,880鱼元');
   }, 20_000);
 
+  it('流式期间输入位只有停止键，没有发送与点名', async () => {
+    const controlled = createControlledPort({
+      conversationId: 'group-stop',
+      messages: () =>
+        page([{ id: 'm1', seq: 1, role: 'sage', sageId: 3, content: '孔子说', status: 'done' }]),
+    });
+    renderApp(['/group/group-stop'], { conversationPort: controlled.port });
+
+    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '再问一句');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    expect(await screen.findByRole('button', { name: '停止' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: '发送' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '点名一位智者' })).toBeNull();
+  });
+
   it('匹配不到时显示失败说明与重试，不落库该轮且可重新提交', async () => {
     const { rounds } = renderGroup({
       conversationId: 'group-empty',
@@ -604,6 +620,51 @@ describe('鱼元的圆桌', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: '我知道了' }));
 
     expect(await screen.findByRole('button', { name: '补额' })).toBeVisible();
+  });
+
+  it('余额耗尽停下时，已经写出来的内容仍留在页面上', async () => {
+    let started = false;
+    const mePort: MePort = {
+      read() {
+        return Promise.resolve({
+          authed: true,
+          balanceFish: 40,
+          guestRemaining: null,
+          profileCompleted: true,
+        });
+      },
+      saveProfile() {
+        return Promise.reject(new Error('不该写资料'));
+      },
+    };
+    renderGroup({
+      conversationId: 'group-quota-keep',
+      messages: () =>
+        started
+          ? page([
+              { id: 'user-1', seq: 1, role: 'user', sageId: null, content: topic, status: 'done' },
+              { id: 'm1', seq: 2, role: 'sage', sageId: 3, content: '孔子说', status: 'done' },
+            ])
+          : emptyPage(),
+      events: [
+        seatsEvent([3, 4, 1]),
+        seatStart(1, 3),
+        seatDelta(1, '孔子说'),
+        seatDone(1),
+        seatStart(2, 4),
+        { type: 'seat_done', messageId: 'm2', status: 'cut', firstTextAt: null },
+        { type: 'round_settled', roundId: 'r1', status: 'halted', chargedCount: 1, balanceFish: 0 },
+      ],
+      onRound: () => {
+        started = true;
+      },
+      mePort,
+    });
+
+    await submitTopic();
+
+    await screen.findByRole('dialog');
+    expect(screen.getByText('孔子说')).toBeVisible();
   });
 });
 
