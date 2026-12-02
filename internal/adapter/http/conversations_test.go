@@ -1,0 +1,543 @@
+package http_test
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
+	apihandler "lunyu/internal/adapter/http"
+	"lunyu/internal/adapter/llm/fake"
+	app "lunyu/internal/app/conversation"
+	"lunyu/internal/domain/conversation"
+)
+
+type fakeStore struct {
+	mu             sync.Mutex
+	conversations  map[string]conversation.Conversation
+	latest         conversation.Conversation
+	latestFound    bool
+	roundsByKey    map[string]conversation.Round
+	generating     map[string]string
+	rounds         map[string]conversation.Round
+	messages       map[string]conversation.Message
+	messageOrder   []string
+	list           []conversation.Message
+	listCalls      int
+	finalized      map[string]conversation.MessageStatus
+	paused         []string
+	settled        map[string]conversation.RoundStatus
+	charged        map[string]int
+}
+
+func newFakeStore() *fakeStore {
+	return &fakeStore{
+		conversations: map[string]conversation.Conversation{},
+		roundsByKey:   map[string]conversation.Round{},
+		generating:    map[string]string{},
+		rounds:        map[string]conversation.Round{},
+		messages:      map[string]conversation.Message{},
+		finalized:     map[string]conversation.MessageStatus{},
+		settled:       map[string]conversation.RoundStatus{},
+		charged:       map[string]int{},
+	}
+}
+
+func (s *fakeStore) FindLatestSingle(_ context.Context, _ conversation.Owner, _ int) (conversation.Conversation, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.latest, s.latestFound, nil
+}
+
+func (s *fakeStore) CreateConversation(_ context.Context, item conversation.Conversation) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.conversations[item.ID] = item
+	if item.Kind == conversation.KindSingle {
+		s.latest = item
+		s.latestFound = true
+	}
+	return nil
+}
+
+func (s *fakeStore) GetConversation(_ context.Context, id string) (conversation.Conversation, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, ok := s.conversations[id]
+	return item, ok, nil
+}
+
+func (s *fakeStore) FindRoundByRequestID(_ context.Context, conversationID, requestID string) (conversation.Round, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, ok := s.roundsByKey[conversationID+"|"+requestID]
+	return item, ok, nil
+}
+
+func (s *fakeStore) HasGeneratingRound(_ context.Context, conversationID string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.generating[conversationID]
+	return ok, nil
+}
+
+func (s *fakeStore) CreateRound(_ context.Context, round conversation.Round, user, reply conversation.Message) (conversation.Round, conversation.Message, conversation.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := round.ConversationID + "|" + round.RequestID
+	if _, exists := s.roundsByKey[key]; exists {
+		return conversation.Round{}, conversation.Message{}, conversation.Message{}, app.ErrRoundInProgress
+	}
+	if _, exists := s.generating[round.ConversationID]; exists {
+		return conversation.Round{}, conversation.Message{}, conversation.Message{}, app.ErrRoundInProgress
+	}
+	round.Seq = len(s.rounds) + 1
+	user.Seq = len(s.messageOrder) + 1
+	reply.Seq = user.Seq + 1
+	s.rounds[round.ID] = round
+	s.roundsByKey[key] = round
+	s.generating[round.ConversationID] = round.ID
+	s.messages[user.ID] = user
+	s.messages[reply.ID] = reply
+	s.messageOrder = append(s.messageOrder, user.ID, reply.ID)
+	return round, user, reply, nil
+}
+
+func (s *fakeStore) MarkMessageSpeaking(_ context.Context, messageID string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item := s.messages[messageID]
+	item.Status = conversation.MessageSpeaking
+	item.FirstTextAt = &at
+	s.messages[messageID] = item
+	return nil
+}
+
+func (s *fakeStore) AppendMessageText(_ context.Context, messageID, text string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item := s.messages[messageID]
+	item.Content += text
+	s.messages[messageID] = item
+	return nil
+}
+
+func (s *fakeStore) FinalizeMessage(_ context.Context, messageID string, status conversation.MessageStatus) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.finalized[messageID] = status
+	item := s.messages[messageID]
+	item.Status = status
+	s.messages[messageID] = item
+	return nil
+}
+
+func (s *fakeStore) SettleRound(_ context.Context, roundID string, status conversation.RoundStatus, chargedCount int, _ time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	round := s.rounds[roundID]
+	delete(s.generating, round.ConversationID)
+	s.settled[roundID] = status
+	s.charged[roundID] = chargedCount
+	return nil
+}
+
+func (s *fakeStore) PauseRound(_ context.Context, roundID string, _ time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	round := s.rounds[roundID]
+	delete(s.generating, round.ConversationID)
+	s.paused = append(s.paused, roundID)
+	return nil
+}
+
+func (s *fakeStore) ListMessages(_ context.Context, _ string, _ *int, _ int) ([]conversation.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.listCalls++
+	return s.list, nil
+}
+
+func (s *fakeStore) snapshotMessage(id string) conversation.Message {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.messages[id]
+}
+
+func (s *fakeStore) pauseCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.paused)
+}
+
+func (s *fakeStore) settledCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.settled)
+}
+
+type staticSages struct {
+	profile app.SageProfile
+	err     error
+}
+
+func (s staticSages) OnlineSage(_ context.Context, _ int) (app.SageProfile, error) {
+	if s.err != nil {
+		return app.SageProfile{}, s.err
+	}
+	return s.profile, nil
+}
+
+func newConversationAPI(store *fakeStore, sages app.SageDirectory, generator app.Generator) *httptest.Server {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	useCases := apihandler.ConversationUseCases{
+		Open:     app.NewOpenConversation(store, sages, fixedClock{}),
+		Messages: app.NewListMessages(store),
+		Rounds:   app.NewStartRound(store, sages, generator, fixedClock{}),
+	}
+	handler := apihandler.NewServerWithConversations(&fakeLister{}, &fakeReady{}, useCases, logger).Handler()
+	return httptest.NewServer(handler)
+}
+
+type fixedClock struct{}
+
+func (fixedClock) Now() time.Time { return time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC) }
+
+func singleRow() conversation.Conversation {
+	sageID := 3
+	return conversation.Conversation{
+		ID: "conv-1", Kind: conversation.KindSingle,
+		OwnerType: conversation.OwnerAccount, OwnerKey: "demo",
+		SageID: &sageID,
+	}
+}
+
+func postJSON(url, body string, headers map[string]string) (*http.Response, error) {
+	request, err := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	for key, value := range headers {
+		request.Header.Set(key, value)
+	}
+	return http.DefaultClient.Do(request)
+}
+
+type sseEvent struct {
+	Name string
+	Data map[string]any
+}
+
+func readSSE(response *http.Response) ([]sseEvent, error) {
+	reader := bufio.NewReader(response.Body)
+	events := make([]sseEvent, 0, 8)
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			if err == io.EOF {
+				return events, nil
+			}
+			return nil, err
+		}
+		line = strings.TrimRight(line, "\n")
+		if !strings.HasPrefix(line, "event: ") {
+			continue
+		}
+		event := sseEvent{Name: strings.TrimPrefix(line, "event: ")}
+		dataLine, err := reader.ReadString('\n')
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(strings.TrimRight(dataLine, "\n"), "data: ")), &event.Data); err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+}
+
+var _ = Describe("会话接口", func() {
+	var (
+		store *fakeStore
+		api   *httptest.Server
+	)
+
+	accountHeaders := map[string]string{"Authorization": "Bearer dev:demo"}
+
+	BeforeEach(func() {
+		store = newFakeStore()
+		store.conversations["conv-1"] = singleRow()
+		api = newConversationAPI(store,
+			staticSages{profile: app.SageProfile{ID: 3, Name: "孔子", Persona: "你是孔子。"}},
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}),
+		)
+	})
+
+	AfterEach(func() {
+		api.Close()
+	})
+
+	It("没有会话时新建并按归属方与智者返回", func() {
+		response, err := postJSON(api.URL+"/api/v1/conversations", `{"kind":"single","sageId":3}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusOK))
+		var body struct {
+			ConversationID string `json:"conversationId"`
+			Kind           string `json:"kind"`
+			Seats          []int  `json:"seats"`
+			Created        bool   `json:"created"`
+		}
+		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
+		Expect(body.ConversationID).NotTo(BeEmpty())
+		Expect(body.Kind).To(Equal("single"))
+		Expect(body.Created).To(BeTrue())
+		Expect(body.Seats).To(BeNil())
+	})
+
+	It("同一对归属方与智者再进一次时复用会话", func() {
+		first, err := postJSON(api.URL+"/api/v1/conversations", `{"kind":"single","sageId":3}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		_ = first.Body.Close()
+		second, err := postJSON(api.URL+"/api/v1/conversations", `{"kind":"single","sageId":3}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer second.Body.Close()
+
+		var body struct {
+			Created bool `json:"created"`
+		}
+		Expect(json.NewDecoder(second.Body).Decode(&body)).To(Succeed())
+		Expect(body.Created).To(BeFalse())
+	})
+
+	It("智者不在线时返回 SAGE_OFFLINE", func() {
+		api.Close()
+		api = newConversationAPI(store, staticSages{err: app.ErrSageOffline},
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}))
+
+		response, err := postJSON(api.URL+"/api/v1/conversations", `{"kind":"single","sageId":99}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusNotFound))
+		var body struct {
+			Code string `json:"code"`
+		}
+		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
+		Expect(body.Code).To(Equal("SAGE_OFFLINE"))
+	})
+
+	It("没有凭证也没有游客标识时返回 401", func() {
+		response, err := postJSON(api.URL+"/api/v1/conversations", `{"kind":"single","sageId":3}`, nil)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusUnauthorized))
+	})
+
+	It("游客标识写进会话归属", func() {
+		response, err := postJSON(api.URL+"/api/v1/conversations", `{"kind":"single","sageId":3}`,
+			map[string]string{"X-Guest-Id": "device-1"})
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+		var body struct {
+			ConversationID string `json:"conversationId"`
+		}
+		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
+
+		store.mu.Lock()
+		item := store.conversations[body.ConversationID]
+		store.mu.Unlock()
+		Expect(item.OwnerType).To(Equal(conversation.OwnerGuest))
+		Expect(item.OwnerKey).To(Equal("device-1"))
+	})
+
+	It("历史按契约返回 items、nextBefore 与 hasMore", func() {
+		before := 59
+		store.list = []conversation.Message{
+			{ID: "m88", Seq: 88, Role: conversation.RoleSage, Content: "正文", Status: conversation.MessageDone},
+		}
+		request, err := http.NewRequest(http.MethodGet, api.URL+"/api/v1/conversations/conv-1/messages?before=59&limit=30", nil)
+		Expect(err).NotTo(HaveOccurred())
+		request.Header.Set("Authorization", "Bearer dev:demo")
+		response, err := http.DefaultClient.Do(request)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusOK))
+		var body struct {
+			Items []struct {
+				ID      string `json:"id"`
+				Seq     int    `json:"seq"`
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"items"`
+			NextBefore *int `json:"nextBefore"`
+			HasMore    bool `json:"hasMore"`
+		}
+		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
+		Expect(body.Items).To(HaveLen(1))
+		Expect(body.Items[0].Seq).To(Equal(88))
+		Expect(body.NextBefore).NotTo(BeNil())
+		Expect(*body.NextBefore).To(Equal(88))
+		Expect(body.HasMore).To(BeFalse())
+		_ = before
+	})
+
+	It("会话不属于当前归属方时返回 404", func() {
+		request, err := http.NewRequest(http.MethodGet, api.URL+"/api/v1/conversations/conv-1/messages", nil)
+		Expect(err).NotTo(HaveOccurred())
+		request.Header.Set("Authorization", "Bearer dev:other")
+		response, err := http.DefaultClient.Do(request)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusNotFound))
+	})
+
+	It("一轮按 ack、正文、定稿、结清依次送达", func() {
+		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
+			`{"requestId":"req-1","input":"一个人怎样才算想清楚？","trigger":"question"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusOK))
+		Expect(response.Header.Get("Content-Type")).To(ContainSubstring("text/event-stream"))
+		events, err := readSSE(response)
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(events[0].Name).To(Equal("ack"))
+		Expect(events[0].Data["seq"]).To(BeNumerically("==", 1))
+		var text strings.Builder
+		var seatDone map[string]any
+		var settled map[string]any
+		for _, event := range events {
+			switch event.Name {
+			case "delta":
+				text.WriteString(event.Data["text"].(string))
+			case "seat_done":
+				seatDone = event.Data
+			case "round_settled":
+				settled = event.Data
+			}
+		}
+		Expect(text.String()).To(ContainSubstring("一个人怎样才算想清楚"))
+		Expect(seatDone).NotTo(BeNil())
+		Expect(seatDone["status"]).To(Equal("done"))
+		Expect(seatDone["firstTextAt"]).NotTo(BeNil())
+		Expect(settled).NotTo(BeNil())
+		Expect(settled["status"]).To(Equal("settled"))
+		Expect(settled["chargedCount"]).To(BeNumerically("==", 0))
+		Expect(settled["balanceFish"]).To(BeNil())
+	})
+
+	It("同一请求重复提交返回 409 ROUND_IN_PROGRESS", func() {
+		store.roundsByKey["conv-1|req-1"] = conversation.Round{ID: "round-old"}
+
+		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
+			`{"requestId":"req-1","input":"再问一次"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusConflict))
+		var body struct {
+			Code string `json:"code"`
+		}
+		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
+		Expect(body.Code).To(Equal("ROUND_IN_PROGRESS"))
+	})
+
+	It("同会话已有生成中的轮时返回 409", func() {
+		store.generating["conv-1"] = "round-running"
+
+		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
+			`{"requestId":"req-2","input":"再问一次"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusConflict))
+	})
+
+	It("空输入返回 400 INVALID_INPUT", func() {
+		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
+			`{"requestId":"req-3","input":"   "}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
+	})
+
+	It("首字前失败时以 seat_done(cut) 与 error 收尾，轮暂停", func() {
+		api.Close()
+		api = newConversationAPI(store,
+			staticSages{profile: app.SageProfile{ID: 3, Name: "孔子"}},
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond, Empty: true}))
+
+		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
+			`{"requestId":"req-4","input":"会失败的一问"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+		events, err := readSSE(response)
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(events[len(events)-2].Name).To(Equal("seat_done"))
+		Expect(events[len(events)-2].Data["status"]).To(Equal("cut"))
+		Expect(events[len(events)-1].Name).To(Equal("error"))
+		Expect(events[len(events)-1].Data["code"]).To(Equal("UPSTREAM_FAILED"))
+		Expect(store.pauseCount()).To(Equal(1))
+		Expect(store.settledCount()).To(BeZero())
+	})
+
+	It("使用者断开事件流后服务端定稿为中断并暂停", func() {
+		api.Close()
+		api = newConversationAPI(store,
+			staticSages{profile: app.SageProfile{ID: 3, Name: "孔子"}},
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}))
+
+		ctx, cancel := context.WithCancel(context.Background())
+		request, err := http.NewRequestWithContext(ctx, http.MethodPost,
+			api.URL+"/api/v1/conversations/conv-1/rounds",
+			strings.NewReader(`{"requestId":"req-5","input":"讲到一半我就停"}`))
+		Expect(err).NotTo(HaveOccurred())
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Authorization", "Bearer dev:demo")
+		response, err := http.DefaultClient.Do(request)
+		Expect(err).NotTo(HaveOccurred())
+		reader := bufio.NewReader(response.Body)
+		sawDelta := false
+		for !sawDelta {
+			line, readErr := reader.ReadString('\n')
+			Expect(readErr).NotTo(HaveOccurred())
+			if strings.HasPrefix(line, "event: delta") {
+				sawDelta = true
+			}
+		}
+
+		cancel()
+		_ = response.Body.Close()
+
+		Eventually(store.pauseCount, 2*time.Second, 10*time.Millisecond).Should(Equal(1))
+		Expect(store.settledCount()).To(BeZero())
+		store.mu.Lock()
+		var reply conversation.Message
+		for _, item := range store.messages {
+			if item.Role == conversation.RoleSage {
+				reply = item
+			}
+		}
+		status := store.finalized[reply.ID]
+		store.mu.Unlock()
+		Expect(reply.Content).NotTo(BeEmpty())
+		Expect(status).To(Equal(conversation.MessageCut))
+	})
+})

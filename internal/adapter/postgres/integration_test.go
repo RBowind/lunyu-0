@@ -26,7 +26,7 @@ var (
 var _ = BeforeSuite(func() {
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
-		Skip("TEST_DATABASE_URL 未设置，跳过存储层集成测试")
+		url = "postgres://born@127.0.0.1:5432/lunyu_test?sslmode=disable"
 	}
 	var err error
 	pool, err = pgxpool.New(context.Background(), url)
@@ -66,9 +66,9 @@ var _ = Describe("迁移", func() {
 
 		var tableCount int
 		Expect(pool.QueryRow(context.Background(),
-			"select count(*) from information_schema.tables where table_schema = 'public' and table_name in ('sages','schema_migrations')",
+			"select count(*) from information_schema.tables where table_schema = 'public' and table_name in ('sages','schema_migrations','conversations','rounds','messages')",
 		).Scan(&tableCount)).To(Succeed())
-		Expect(tableCount).To(Equal(2))
+		Expect(tableCount).To(Equal(5))
 		Expect(countSages()).To(Equal(43))
 	})
 
@@ -78,7 +78,7 @@ var _ = Describe("迁移", func() {
 
 		var applied int
 		Expect(pool.QueryRow(context.Background(), "select count(*) from schema_migrations").Scan(&applied)).To(Succeed())
-		Expect(applied).To(Equal(2))
+		Expect(applied).To(Equal(5))
 		Expect(countSages()).To(Equal(43))
 	})
 

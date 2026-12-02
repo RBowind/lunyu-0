@@ -17,6 +17,15 @@ type Config struct {
 	AutoMigrate     bool
 	LogLevel        slog.Level
 	Database        Database
+	LLM             LLM
+}
+
+// LLM 是模型端口的选择与假实现开关。
+type LLM struct {
+	Provider        string
+	FirstTokenDelay time.Duration
+	CutAfterChars   int
+	Empty           bool
 }
 
 // Database 是连接池参数。
@@ -76,6 +85,11 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("database lifetimes must be positive")
 	}
 
+	llm, err := loadLLM()
+	if err != nil {
+		return Config{}, err
+	}
+
 	return Config{
 		HTTPAddr:        httpAddr,
 		DatabaseURL:     databaseURL,
@@ -88,6 +102,41 @@ func Load() (Config, error) {
 			MaxConnLifetime:   maxLifetime,
 			HealthCheckPeriod: healthCheck,
 		},
+		LLM: llm,
+	}, nil
+}
+
+func loadLLM() (LLM, error) {
+	provider := os.Getenv("LUNYU_LLM")
+	if provider == "" {
+		provider = "fake"
+	}
+	if provider != "fake" {
+		return LLM{}, fmt.Errorf("LUNYU_LLM must be fake for now, got %q", provider)
+	}
+	firstTokenDelay, err := durationEnv("LUNYU_FAKE_FIRST_TOKEN_DELAY", 400*time.Millisecond)
+	if err != nil {
+		return LLM{}, err
+	}
+	if firstTokenDelay < 0 {
+		return LLM{}, fmt.Errorf("LUNYU_FAKE_FIRST_TOKEN_DELAY must not be negative")
+	}
+	cutAfterChars, err := intEnv("LUNYU_FAKE_CUT_AFTER_CHARS", 0)
+	if err != nil {
+		return LLM{}, err
+	}
+	if cutAfterChars < 0 {
+		return LLM{}, fmt.Errorf("LUNYU_FAKE_CUT_AFTER_CHARS must not be negative")
+	}
+	empty, err := boolEnv("LUNYU_FAKE_EMPTY", false)
+	if err != nil {
+		return LLM{}, err
+	}
+	return LLM{
+		Provider:        provider,
+		FirstTokenDelay: firstTokenDelay,
+		CutAfterChars:   cutAfterChars,
+		Empty:           empty,
 	}, nil
 }
 

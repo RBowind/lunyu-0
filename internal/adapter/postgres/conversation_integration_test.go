@@ -1,0 +1,200 @@
+package postgres_test
+
+import (
+	"errors"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
+	"lunyu/internal/adapter/postgres"
+	app "lunyu/internal/app/conversation"
+	"lunyu/internal/domain/conversation"
+)
+
+var (
+	conversationRepository *postgres.ConversationRepository
+	sageDirectory          *postgres.ConversationSageDirectory
+)
+
+func conversationRepo() *postgres.ConversationRepository {
+	if conversationRepository == nil {
+		conversationRepository = postgres.NewConversationRepository(pool)
+	}
+	return conversationRepository
+}
+
+func conversationSages() *postgres.ConversationSageDirectory {
+	if sageDirectory == nil {
+		sageDirectory = postgres.NewConversationSageDirectory(pool)
+	}
+	return sageDirectory
+}
+
+func newSingleConversation(ownerKey string, sageID int) conversation.Conversation {
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	return conversation.Conversation{
+		ID: app.NewID(), Kind: conversation.KindSingle,
+		OwnerType: conversation.OwnerAccount, OwnerKey: ownerKey,
+		SageID: &sageID, CreatedAt: now, LastActivityAt: now,
+	}
+}
+
+func newRound(conversationID, requestID, input string) (conversation.Round, conversation.Message, conversation.Message) {
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	roundID := app.NewID()
+	sageID := 3
+	seat := 1
+	round := conversation.Round{
+		ID: roundID, ConversationID: conversationID, RequestID: requestID,
+		Trigger: conversation.TriggerQuestion, UserInput: input,
+		Status: conversation.RoundGenerating, CreatedAt: now, UpdatedAt: now,
+	}
+	user := conversation.Message{
+		ID: app.NewID(), ConversationID: conversationID, RoundID: roundID,
+		Role: conversation.RoleUser, Content: input, Status: conversation.MessageDone, CreatedAt: now,
+	}
+	reply := conversation.Message{
+		ID: app.NewID(), ConversationID: conversationID, RoundID: roundID,
+		Role: conversation.RoleSage, SageID: &sageID, SeatOrder: &seat,
+		Content: "", Status: conversation.MessageThinking, CreatedAt: now,
+	}
+	return round, user, reply
+}
+
+var _ = Describe("会话存储", func() {
+	BeforeEach(func() {
+		migrate()
+	})
+
+	It("按归属方与智者取最近活跃的私聊", func(ctx SpecContext) {
+		older := newSingleConversation("dev:demo", 3)
+		older.ID = app.NewID()
+		older.LastActivityAt = older.LastActivityAt.Add(-time.Hour)
+		Expect(conversationRepo().CreateConversation(ctx, older)).To(Succeed())
+		newer := newSingleConversation("dev:demo", 3)
+		Expect(conversationRepo().CreateConversation(ctx, newer)).To(Succeed())
+		other := newSingleConversation("dev:other", 3)
+		Expect(conversationRepo().CreateConversation(ctx, other)).To(Succeed())
+
+		found, ok, err := conversationRepo().FindLatestSingle(ctx,
+			conversation.Owner{Type: conversation.OwnerAccount, Key: "dev:demo"}, 3)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(ok).To(BeTrue())
+		Expect(found.ID).To(Equal(newer.ID))
+	})
+
+	It("会话不存在时返回未找到", func(ctx SpecContext) {
+		_, ok, err := conversationRepo().GetConversation(ctx, app.NewID())
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(ok).To(BeFalse())
+	})
+
+	It("一轮连同两条消息一次落库并按会话递增序号", func(ctx SpecContext) {
+		item := newSingleConversation("dev:demo", 3)
+		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
+		round, user, reply := newRound(item.ID, "req-1", "第一问")
+
+		storedRound, storedUser, storedReply, err := conversationRepo().CreateRound(ctx, round, user, reply)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(storedRound.Seq).To(Equal(1))
+		Expect(storedUser.Seq).To(Equal(1))
+		Expect(storedReply.Seq).To(Equal(2))
+		Expect(conversationRepo().SettleRound(ctx, round.ID, conversation.RoundSettled, 0, time.Now().UTC())).To(Succeed())
+
+		secondRound, secondUser, secondReply := newRound(item.ID, "req-2", "第二问")
+		storedSecond, storedSecondUser, storedSecondReply, err := conversationRepo().CreateRound(ctx, secondRound, secondUser, secondReply)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(storedSecond.Seq).To(Equal(2))
+		Expect(storedSecondUser.Seq).To(Equal(3))
+		Expect(storedSecondReply.Seq).To(Equal(4))
+	})
+
+	It("同一会话同一请求重复开轮被唯一约束拦下", func(ctx SpecContext) {
+		item := newSingleConversation("dev:demo", 3)
+		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
+		round, user, reply := newRound(item.ID, "req-1", "第一问")
+		_, _, _, err := conversationRepo().CreateRound(ctx, round, user, reply)
+		Expect(err).NotTo(HaveOccurred())
+
+		duplicate, duplicateUser, duplicateReply := newRound(item.ID, "req-1", "同一请求")
+		_, _, _, err = conversationRepo().CreateRound(ctx, duplicate, duplicateUser, duplicateReply)
+
+		Expect(errors.Is(err, app.ErrRoundInProgress)).To(BeTrue())
+	})
+
+	It("同一会话已有生成中的轮时第二轮被部分唯一索引拦下", func(ctx SpecContext) {
+		item := newSingleConversation("dev:demo", 3)
+		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
+		round, user, reply := newRound(item.ID, "req-1", "第一问")
+		_, _, _, err := conversationRepo().CreateRound(ctx, round, user, reply)
+		Expect(err).NotTo(HaveOccurred())
+
+		round2, user2, reply2 := newRound(item.ID, "req-2", "第二问")
+		_, _, _, err = conversationRepo().CreateRound(ctx, round2, user2, reply2)
+
+		Expect(errors.Is(err, app.ErrRoundInProgress)).To(BeTrue())
+	})
+
+	It("历史按序号倒序翻页，before 为排他游标", func(ctx SpecContext) {
+		item := newSingleConversation("dev:demo", 3)
+		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
+		for index := 1; index <= 3; index++ {
+			round, user, reply := newRound(item.ID, "req-"+itoa(index), "第"+itoa(index)+"问")
+			_, _, _, err := conversationRepo().CreateRound(ctx, round, user, reply)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(conversationRepo().SettleRound(ctx, round.ID, conversation.RoundSettled, 0, time.Now().UTC())).To(Succeed())
+		}
+
+		items, err := conversationRepo().ListMessages(ctx, item.ID, nil, 2)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(items).To(HaveLen(2))
+		Expect(items[0].Seq).To(Equal(6))
+		Expect(items[1].Seq).To(Equal(5))
+
+		before := 5
+		older, err := conversationRepo().ListMessages(ctx, item.ID, &before, 10)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(older).To(HaveLen(4))
+		Expect(older[0].Seq).To(Equal(4))
+	})
+
+	It("生成中的轮可以被定稿与追加正文", func(ctx SpecContext) {
+		item := newSingleConversation("dev:demo", 3)
+		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
+		round, user, reply := newRound(item.ID, "req-1", "第一问")
+		_, _, storedReply, err := conversationRepo().CreateRound(ctx, round, user, reply)
+		Expect(err).NotTo(HaveOccurred())
+		at := time.Now().UTC()
+
+		Expect(conversationRepo().MarkMessageSpeaking(ctx, storedReply.ID, at)).To(Succeed())
+		Expect(conversationRepo().AppendMessageText(ctx, storedReply.ID, "先")).To(Succeed())
+		Expect(conversationRepo().AppendMessageText(ctx, storedReply.ID, "说一层")).To(Succeed())
+		Expect(conversationRepo().FinalizeMessage(ctx, storedReply.ID, conversation.MessageDone)).To(Succeed())
+		Expect(conversationRepo().SettleRound(ctx, round.ID, conversation.RoundSettled, 0, at)).To(Succeed())
+
+		items, err := conversationRepo().ListMessages(ctx, item.ID, nil, 10)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(items).To(HaveLen(2))
+		Expect(items[0].Content).To(Equal("先说一层"))
+		Expect(items[0].Status).To(Equal(conversation.MessageDone))
+		Expect(items[0].FirstTextAt).NotTo(BeNil())
+	})
+
+	It("读取在线智者档案，下架后返回下架错误", func(ctx SpecContext) {
+		profile, err := conversationSages().OnlineSage(ctx, 3)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(profile.Name).To(Equal("孔子"))
+		Expect(profile.Persona).NotTo(BeEmpty())
+
+		_, err = pool.Exec(ctx, "update sages set status = 'offline' where id = 3")
+		Expect(err).NotTo(HaveOccurred())
+
+		_, err = conversationSages().OnlineSage(ctx, 3)
+		Expect(errors.Is(err, app.ErrSageOffline)).To(BeTrue())
+	})
+})

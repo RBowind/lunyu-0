@@ -1,0 +1,281 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	app "lunyu/internal/app/conversation"
+	"lunyu/internal/domain/conversation"
+)
+
+// ConversationRepository 读写会话、轮次与消息。
+type ConversationRepository struct {
+	pool *pgxpool.Pool
+}
+
+// NewConversationRepository 装配会话仓储。
+func NewConversationRepository(pool *pgxpool.Pool) *ConversationRepository {
+	return &ConversationRepository{pool: pool}
+}
+
+const conversationColumns = "id, kind, owner_type, owner_key, sage_id, seats, created_at, last_activity_at"
+
+// FindLatestSingle 返回归属方与某位智者之间最近活跃的私聊。
+func (r *ConversationRepository) FindLatestSingle(ctx context.Context, owner conversation.Owner, sageID int) (conversation.Conversation, bool, error) {
+	row := r.pool.QueryRow(ctx,
+		"select "+conversationColumns+" from conversations "+
+			"where owner_type = $1 and owner_key = $2 and sage_id = $3 and kind = 'single' "+
+			"order by last_activity_at desc, created_at desc limit 1",
+		string(owner.Type), owner.Key, sageID,
+	)
+	item, err := scanConversation(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return conversation.Conversation{}, false, nil
+	}
+	if err != nil {
+		return conversation.Conversation{}, false, fmt.Errorf("find latest single conversation: %w", err)
+	}
+	return item, true, nil
+}
+
+// CreateConversation 写入一条会话。
+func (r *ConversationRepository) CreateConversation(ctx context.Context, item conversation.Conversation) error {
+	_, err := r.pool.Exec(ctx,
+		"insert into conversations ("+conversationColumns+") values ($1,$2,$3,$4,$5,$6,$7,$8)",
+		item.ID, string(item.Kind), string(item.OwnerType), item.OwnerKey, item.SageID, item.Seats,
+		item.CreatedAt, item.LastActivityAt,
+	)
+	if err != nil {
+		return fmt.Errorf("insert conversation: %w", err)
+	}
+	return nil
+}
+
+// GetConversation 按标识读取会话。
+func (r *ConversationRepository) GetConversation(ctx context.Context, id string) (conversation.Conversation, bool, error) {
+	row := r.pool.QueryRow(ctx, "select "+conversationColumns+" from conversations where id = $1", id)
+	item, err := scanConversation(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return conversation.Conversation{}, false, nil
+	}
+	if err != nil {
+		return conversation.Conversation{}, false, fmt.Errorf("get conversation: %w", err)
+	}
+	return item, true, nil
+}
+
+const roundColumns = "id, conversation_id, seq, request_id, trigger, mention_sage_id, user_input, status, charged_count, created_at, updated_at, settled_at"
+
+// FindRoundByRequestID 按请求标识取轮，用于去重。
+func (r *ConversationRepository) FindRoundByRequestID(ctx context.Context, conversationID, requestID string) (conversation.Round, bool, error) {
+	row := r.pool.QueryRow(ctx,
+		"select "+roundColumns+" from rounds where conversation_id = $1 and request_id = $2",
+		conversationID, requestID,
+	)
+	item, err := scanRound(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return conversation.Round{}, false, nil
+	}
+	if err != nil {
+		return conversation.Round{}, false, fmt.Errorf("find round by request: %w", err)
+	}
+	return item, true, nil
+}
+
+// HasGeneratingRound 报告会话里是否已有生成中的轮。
+func (r *ConversationRepository) HasGeneratingRound(ctx context.Context, conversationID string) (bool, error) {
+	var exists bool
+	if err := r.pool.QueryRow(ctx,
+		"select exists (select 1 from rounds where conversation_id = $1 and status = 'generating')",
+		conversationID,
+	).Scan(&exists); err != nil {
+		return false, fmt.Errorf("check generating round: %w", err)
+	}
+	return exists, nil
+}
+
+// CreateRound 在同一事务里写入本轮、使用者消息与应答占位行，并回填会话内序号。
+func (r *ConversationRepository) CreateRound(ctx context.Context, round conversation.Round, user, reply conversation.Message) (conversation.Round, conversation.Message, conversation.Message, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return conversation.Round{}, conversation.Message{}, conversation.Message{}, fmt.Errorf("begin round: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	if err := tx.QueryRow(ctx,
+		"select coalesce(max(seq), 0) + 1 from rounds where conversation_id = $1", round.ConversationID,
+	).Scan(&round.Seq); err != nil {
+		return conversation.Round{}, conversation.Message{}, conversation.Message{}, fmt.Errorf("next round seq: %w", err)
+	}
+	if _, err := tx.Exec(ctx,
+		"insert into rounds ("+roundColumns+") values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+		round.ID, round.ConversationID, round.Seq, round.RequestID, string(round.Trigger), round.MentionSageID,
+		round.UserInput, string(round.Status), round.ChargedCount, round.CreatedAt, round.UpdatedAt, round.SettledAt,
+	); err != nil {
+		return conversation.Round{}, conversation.Message{}, conversation.Message{}, conflictOrWrap("insert round", err)
+	}
+
+	if err := tx.QueryRow(ctx,
+		"select coalesce(max(seq), 0) + 1 from messages where conversation_id = $1", round.ConversationID,
+	).Scan(&user.Seq); err != nil {
+		return conversation.Round{}, conversation.Message{}, conversation.Message{}, fmt.Errorf("next message seq: %w", err)
+	}
+	reply.Seq = user.Seq + 1
+	for _, message := range []*conversation.Message{&user, &reply} {
+		if _, err := tx.Exec(ctx,
+			"insert into messages (id, conversation_id, round_id, seq, role, sage_id, seat_order, content, status, first_text_at, created_at) "+
+				"values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+			message.ID, message.ConversationID, message.RoundID, message.Seq, string(message.Role),
+			message.SageID, message.SeatOrder, message.Content, string(message.Status), message.FirstTextAt, message.CreatedAt,
+		); err != nil {
+			return conversation.Round{}, conversation.Message{}, conversation.Message{}, conflictOrWrap("insert message", err)
+		}
+	}
+
+	if _, err := tx.Exec(ctx,
+		"update conversations set last_activity_at = $2 where id = $1",
+		round.ConversationID, round.CreatedAt,
+	); err != nil {
+		return conversation.Round{}, conversation.Message{}, conversation.Message{}, fmt.Errorf("touch conversation: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return conversation.Round{}, conversation.Message{}, conversation.Message{}, conflictOrWrap("commit round", err)
+	}
+	return round, user, reply, nil
+}
+
+// MarkMessageSpeaking 记录首字到达时刻，作为计费依据。
+func (r *ConversationRepository) MarkMessageSpeaking(ctx context.Context, messageID string, at time.Time) error {
+	_, err := r.pool.Exec(ctx,
+		"update messages set status = 'speaking', first_text_at = $2 where id = $1", messageID, at,
+	)
+	if err != nil {
+		return fmt.Errorf("mark message speaking: %w", err)
+	}
+	return nil
+}
+
+// AppendMessageText 把上游分片追加到应答正文。
+func (r *ConversationRepository) AppendMessageText(ctx context.Context, messageID, text string) error {
+	_, err := r.pool.Exec(ctx,
+		"update messages set content = content || $2 where id = $1", messageID, text,
+	)
+	if err != nil {
+		return fmt.Errorf("append message text: %w", err)
+	}
+	return nil
+}
+
+// FinalizeMessage 定稿一条消息。
+func (r *ConversationRepository) FinalizeMessage(ctx context.Context, messageID string, status conversation.MessageStatus) error {
+	_, err := r.pool.Exec(ctx, "update messages set status = $2 where id = $1", messageID, string(status))
+	if err != nil {
+		return fmt.Errorf("finalize message: %w", err)
+	}
+	return nil
+}
+
+// SettleRound 结清一轮。
+func (r *ConversationRepository) SettleRound(ctx context.Context, roundID string, status conversation.RoundStatus, chargedCount int, at time.Time) error {
+	_, err := r.pool.Exec(ctx,
+		"update rounds set status = $2, charged_count = $3, settled_at = $4, updated_at = $4 where id = $1",
+		roundID, string(status), chargedCount, at,
+	)
+	if err != nil {
+		return fmt.Errorf("settle round: %w", err)
+	}
+	return nil
+}
+
+// PauseRound 把一轮停在暂停态，等待使用者选择。
+func (r *ConversationRepository) PauseRound(ctx context.Context, roundID string, at time.Time) error {
+	_, err := r.pool.Exec(ctx,
+		"update rounds set status = 'paused', updated_at = $2 where id = $1", roundID, at,
+	)
+	if err != nil {
+		return fmt.Errorf("pause round: %w", err)
+	}
+	return nil
+}
+
+const messageColumns = "id, conversation_id, round_id, seq, role, sage_id, seat_order, content, status, first_text_at, created_at"
+
+// ListMessages 按序号倒序读取一页消息；before 为排他游标。
+func (r *ConversationRepository) ListMessages(ctx context.Context, conversationID string, before *int, limit int) ([]conversation.Message, error) {
+	rows, err := r.pool.Query(ctx,
+		"select "+messageColumns+" from messages "+
+			"where conversation_id = $1 and ($2::int is null or seq < $2) "+
+			"order by seq desc limit $3",
+		conversationID, before, limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list messages: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]conversation.Message, 0, limit)
+	for rows.Next() {
+		item, err := scanMessage(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan message: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate messages: %w", err)
+	}
+	return items, nil
+}
+
+func scanConversation(row pgx.Row) (conversation.Conversation, error) {
+	var (
+		item      conversation.Conversation
+		kind      string
+		ownerType string
+	)
+	err := row.Scan(&item.ID, &kind, &ownerType, &item.OwnerKey, &item.SageID, &item.Seats, &item.CreatedAt, &item.LastActivityAt)
+	item.Kind = conversation.Kind(kind)
+	item.OwnerType = conversation.OwnerType(ownerType)
+	return item, err
+}
+
+func scanRound(row pgx.Row) (conversation.Round, error) {
+	var (
+		item    conversation.Round
+		trigger string
+		status  string
+	)
+	err := row.Scan(&item.ID, &item.ConversationID, &item.Seq, &item.RequestID, &trigger, &item.MentionSageID,
+		&item.UserInput, &status, &item.ChargedCount, &item.CreatedAt, &item.UpdatedAt, &item.SettledAt)
+	item.Trigger = conversation.Trigger(trigger)
+	item.Status = conversation.RoundStatus(status)
+	return item, err
+}
+
+func scanMessage(row pgx.Row) (conversation.Message, error) {
+	var (
+		item   conversation.Message
+		role   string
+		status string
+	)
+	err := row.Scan(&item.ID, &item.ConversationID, &item.RoundID, &item.Seq, &role, &item.SageID,
+		&item.SeatOrder, &item.Content, &status, &item.FirstTextAt, &item.CreatedAt)
+	item.Role = conversation.Role(role)
+	item.Status = conversation.MessageStatus(status)
+	return item, err
+}
+
+func conflictOrWrap(action string, err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return app.ErrRoundInProgress
+	}
+	return fmt.Errorf("%s: %w", action, err)
+}
