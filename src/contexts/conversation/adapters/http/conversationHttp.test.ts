@@ -140,3 +140,83 @@ describe('会话 HTTP 适配器', () => {
     await expect(collect()).rejects.toMatchObject({ code: 'round-in-progress' });
   });
 });
+describe('续写 HTTP 适配器', () => {
+  it('按契约发续写请求并解析 seat_start 与增量', async () => {
+    const { port, calls } = makePort(() =>
+      sseResponse([
+        'event: seat_start\ndata: {"messageId":"m2","seat":1,"sageId":3}\n\n',
+        'event: delta\ndata: {"messageId":"m2","text":"问"}\n\n',
+        'event: seat_done\ndata: {"messageId":"m2","status":"done","firstTextAt":"2026-12-02T10:00:00Z"}\n\n',
+        'event: round_settled\ndata: {"roundId":"r1","status":"settled","chargedCount":1}\n\n',
+      ]),
+    );
+
+    const events: StreamEvent[] = [];
+    for await (const event of port.continueRound({
+      roundId: 'r1',
+      action: 'retry',
+      messageId: 'm2',
+      signal,
+    })) {
+      events.push(event);
+    }
+
+    expect(events.map((event) => event.type)).toEqual([
+      'seat_start',
+      'delta',
+      'seat_done',
+      'round_settled',
+    ]);
+    expect(calls[0]?.url).toBe('http://api.test/api/v1/rounds/r1/continue');
+    expect(calls[0]?.init?.method).toBe('POST');
+    expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({
+      action: 'retry',
+      messageId: 'm2',
+    });
+  });
+
+  it('就这样吧只发 next，不带应答标识', async () => {
+    const { port, calls } = makePort(() =>
+      sseResponse([
+        'event: round_settled\ndata: {"roundId":"r1","status":"settled","chargedCount":1}\n\n',
+      ]),
+    );
+
+    const events: StreamEvent[] = [];
+    for await (const event of port.continueRound({ roundId: 'r1', action: 'next', signal })) {
+      events.push(event);
+    }
+
+    expect(events.map((event) => event.type)).toEqual(['round_settled']);
+    expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({ action: 'next' });
+  });
+
+  it('轮不在暂停态时映射为 round-not-paused', async () => {
+    const { port } = makePort(() => jsonResponse({ code: 'ROUND_NOT_PAUSED' }, 409));
+
+    const collect = async () => {
+      for await (const event of port.continueRound({ roundId: 'r1', action: 'next', signal })) {
+        void event;
+      }
+    };
+
+    await expect(collect()).rejects.toMatchObject({ code: 'round-not-paused' });
+  });
+
+  it('应答不属于本轮时映射为 message-not-found', async () => {
+    const { port } = makePort(() => jsonResponse({ code: 'MESSAGE_NOT_FOUND' }, 404));
+
+    const collect = async () => {
+      for await (const event of port.continueRound({
+        roundId: 'r1',
+        action: 'retry',
+        messageId: 'm2',
+        signal,
+      })) {
+        void event;
+      }
+    };
+
+    await expect(collect()).rejects.toMatchObject({ code: 'message-not-found' });
+  });
+});

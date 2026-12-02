@@ -13,16 +13,28 @@ export type StartRoundArguments = {
   readonly signal: AbortSignal;
 };
 
+export type ContinueAction = 'retry' | 'next';
+
+export type ContinueRoundArguments = {
+  readonly roundId: string;
+  readonly action: ContinueAction;
+  readonly messageId?: string;
+  readonly signal: AbortSignal;
+};
+
 export type ConversationPort = {
   openSingle(sageId: number, signal: AbortSignal): Promise<ConversationSummary>;
   listMessages(conversationId: string, signal: AbortSignal): Promise<MessagePage>;
   startRound(arguments_: StartRoundArguments): AsyncIterable<StreamEvent>;
+  continueRound(arguments_: ContinueRoundArguments): AsyncIterable<StreamEvent>;
 };
 
 export type ConversationErrorCode =
   | 'sage-offline'
   | 'not-found'
   | 'round-in-progress'
+  | 'round-not-paused'
+  | 'message-not-found'
   | 'invalid-input'
   | 'unauthenticated'
   | 'unavailable'
