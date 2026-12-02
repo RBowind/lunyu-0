@@ -1,8 +1,9 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
-// 并行工作树各用一份接口端口；预览与开发都以同一个环境变量为准。
+// 默认端口给单机串行用；并行开多个工作树时用环境变量各用一份，避免互相干扰。
 const apiPort = process.env.LUNYU_E2E_API_PORT ?? '18080';
+const webPort = Number(process.env.LUNYU_E2E_WEB_PORT ?? '4173');
 
 const apiProxy = {
   '/api': {
@@ -21,7 +22,7 @@ export default defineConfig({
   },
   preview: {
     host: '127.0.0.1',
-    port: 4173,
+    port: webPort,
     strictPort: true,
     proxy: apiProxy,
   },

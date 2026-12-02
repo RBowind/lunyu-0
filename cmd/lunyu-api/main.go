@@ -73,6 +73,7 @@ func run() error {
 		Open:     conversationapp.NewOpenConversation(conversationRepository, conversationSages, clock.System{}),
 		Messages: conversationapp.NewListMessages(conversationRepository),
 		Rounds:   conversationapp.NewStartRound(conversationRepository, conversationSages, accountRepository, generator, clock.System{}),
+		Continue: conversationapp.NewContinueRound(conversationRepository, conversationSages, generator, clock.System{}),
 	}
 	accountUseCases := apihandler.AccountUseCases{
 		Ensure:   accountapp.NewEnsureAccount(accountRepository, clock.System{}),

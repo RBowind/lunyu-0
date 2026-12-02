@@ -1,10 +1,17 @@
-import type { ConversationSummary, MessagePage } from '../domain/message';
+import type { ConversationSummary, Message, MessagePage } from '../domain/message';
 import type { StreamEvent } from '../domain/streamEvent';
 
 export const conversationQueryKey = (sageId: number) => ['conversation', 'single', sageId] as const;
 
 export const messagesQueryKey = (conversationId: string) =>
   ['conversation', conversationId, 'messages'] as const;
+
+export const messagesPageSize = 30;
+
+export type MessagePageQuery = {
+  readonly before?: number;
+  readonly limit?: number;
+};
 
 export type StartRoundArguments = {
   readonly conversationId: string;
@@ -13,16 +20,32 @@ export type StartRoundArguments = {
   readonly signal: AbortSignal;
 };
 
+export type ContinueAction = 'retry' | 'next';
+
+export type ContinueRoundArguments = {
+  readonly roundId: string;
+  readonly action: ContinueAction;
+  readonly messageId?: string;
+  readonly signal: AbortSignal;
+};
+
 export type ConversationPort = {
   openSingle(sageId: number, signal: AbortSignal): Promise<ConversationSummary>;
-  listMessages(conversationId: string, signal: AbortSignal): Promise<MessagePage>;
+  listMessages(
+    conversationId: string,
+    signal: AbortSignal,
+    query?: MessagePageQuery,
+  ): Promise<MessagePage>;
   startRound(arguments_: StartRoundArguments): AsyncIterable<StreamEvent>;
+  continueRound(arguments_: ContinueRoundArguments): AsyncIterable<StreamEvent>;
 };
 
 export type ConversationErrorCode =
   | 'sage-offline'
   | 'not-found'
   | 'round-in-progress'
+  | 'round-not-paused'
+  | 'message-not-found'
   | 'invalid-input'
   | 'unauthenticated'
   | 'unavailable'
@@ -61,8 +84,19 @@ export async function loadMessages(
   port: ConversationPort,
   conversationId: string,
   signal: AbortSignal,
+  query: MessagePageQuery = {},
 ): Promise<MessagePage> {
-  const page = await port.listMessages(conversationId, signal);
+  const page = await port.listMessages(conversationId, signal, query);
   const sorted = [...page.items].sort((left, right) => left.seq - right.seq);
   return { ...page, items: sorted };
+}
+
+export function mergeMessagePages(pages: readonly MessagePage[]): readonly Message[] {
+  const byID = new Map<string, Message>();
+  for (const page of pages) {
+    for (const item of page.items) {
+      byID.set(item.id, item);
+    }
+  }
+  return [...byID.values()].sort((left, right) => left.seq - right.seq);
 }

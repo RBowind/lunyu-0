@@ -18,4 +18,8 @@ var (
 	ErrUnsupportedKind = errors.New("unsupported kind")
 	// ErrProfileIncomplete 表示账号还没填完资料，不能开轮。
 	ErrProfileIncomplete = errors.New("profile incomplete")
+	// ErrRoundNotPaused 表示该轮不在暂停态，不能续写。
+	ErrRoundNotPaused = errors.New("round not paused")
+	// ErrMessageNotFound 表示消息不存在，或不属于该轮、不是可续写的中断应答。
+	ErrMessageNotFound = errors.New("message not found")
 )

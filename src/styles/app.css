@@ -115,4 +115,20 @@
     color: var(--color-accent);
     text-align: center;
   }
+
+  /* 往顶部翻页的入口与进度：键盘、读屏与触屏都能用同一枚按钮。 */
+  .ly-thread__earlier {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--page-padding-x) 0;
+  }
+
+  .ly-thread__earlier-hint {
+    margin: 0;
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--color-ink-muted);
+  }
 }

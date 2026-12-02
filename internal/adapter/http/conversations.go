@@ -34,6 +34,11 @@ type startRoundRequest struct {
 	MentionSageID *int   `json:"mentionSageId"`
 }
 
+type continueRoundRequest struct {
+	Action    string `json:"action"`
+	MessageID string `json:"messageId"`
+}
+
 type messageDTO struct {
 	ID      string `json:"id"`
 	Seq     int    `json:"seq"`
@@ -171,6 +176,43 @@ func (s *Server) startRound(w http.ResponseWriter, r *http.Request) {
 	)
 }
 
+func (s *Server) continueRound(w http.ResponseWriter, r *http.Request) {
+	owner, err := ownerFromRequest(r)
+	if err != nil {
+		s.writeConversationError(w, r, err)
+		return
+	}
+	roundID := r.PathValue("id")
+	if roundID == "" {
+		s.writeConversationError(w, r, conversationapp.ErrRoundNotPaused)
+		return
+	}
+	var body continueRoundRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		s.writeConversationError(w, r, conversationapp.ErrInvalidInput)
+		return
+	}
+
+	sink := newSSESink(w)
+	err = s.conversations.Continue.Execute(r.Context(), conversationapp.ContinueRoundInput{
+		Owner:     owner,
+		RoundID:   roundID,
+		Action:    conversationapp.ContinueAction(body.Action),
+		MessageID: body.MessageID,
+	}, sink)
+	if err == nil {
+		return
+	}
+	if !sink.started {
+		s.writeConversationError(w, r, err)
+		return
+	}
+	s.logger.WarnContext(r.Context(), "continue stream ended with error",
+		"request_id", requestIDFrom(r.Context()),
+		"error", err,
+	)
+}
+
 func ownerFromRequest(r *http.Request) (conversation.Owner, error) {
 	authorization := strings.TrimSpace(r.Header.Get("Authorization"))
 	if authorization != "" {
@@ -230,6 +272,12 @@ func (s *Server) writeConversationError(w http.ResponseWriter, r *http.Request, 
 	case errors.Is(err, conversationapp.ErrInvalidInput):
 		status = http.StatusBadRequest
 		body = errorResponse{Code: "INVALID_INPUT", Message: "请求缺少必要字段"}
+	case errors.Is(err, conversationapp.ErrRoundNotPaused):
+		status = http.StatusConflict
+		body = errorResponse{Code: "ROUND_NOT_PAUSED", Message: "这一轮不在暂停状态"}
+	case errors.Is(err, conversationapp.ErrMessageNotFound):
+		status = http.StatusNotFound
+		body = errorResponse{Code: "MESSAGE_NOT_FOUND", Message: "这条应答不属于本轮"}
 	case errors.Is(err, conversationapp.ErrUnsupportedTrigger),
 		errors.Is(err, conversationapp.ErrUnsupportedKind):
 		status = http.StatusBadRequest
@@ -255,6 +303,10 @@ func newSSESink(w http.ResponseWriter) *sseSink {
 
 func (s *sseSink) Ack(roundID string, seq int, userMessageID string) error {
 	return s.send("ack", ackPayload{RoundID: roundID, Seq: seq, UserMessageID: userMessageID})
+}
+
+func (s *sseSink) SeatStart(messageID string, seat, sageID int) error {
+	return s.send("seat_start", seatStartPayload{MessageID: messageID, Seat: seat, SageID: sageID})
 }
 
 func (s *sseSink) Delta(messageID, text string) error {
@@ -314,6 +366,12 @@ type ackPayload struct {
 	RoundID       string `json:"roundId"`
 	Seq           int    `json:"seq"`
 	UserMessageID string `json:"userMessageId"`
+}
+
+type seatStartPayload struct {
+	MessageID string `json:"messageId"`
+	Seat      int    `json:"seat"`
+	SageID    int    `json:"sageId"`
 }
 
 type deltaPayload struct {

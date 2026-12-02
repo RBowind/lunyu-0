@@ -30,6 +30,8 @@ func New(config Config) *Generator {
 }
 
 // Generate 先等首字延迟，再按小片送出正文；配置命中时中途断流或直接空应答。
+// 带续写前缀时按同一输入生成完整正文，跳过前缀后只送剩余部分；
+// 断流开关只作用于从头生成，续写视为上游已经恢复。
 func (g *Generator) Generate(ctx context.Context, request app.GenerateRequest) (<-chan app.Delta, error) {
 	stream := make(chan app.Delta)
 	go func() {
@@ -43,8 +45,8 @@ func (g *Generator) Generate(ctx context.Context, request app.GenerateRequest) (
 
 		text := responseText(request)
 		sent := 0
-		for _, piece := range splitPieces(text) {
-			if g.config.CutAfterChars > 0 && sent >= g.config.CutAfterChars {
+		for _, piece := range splitPieces(remainingText(text, request.Written)) {
+			if request.Written == "" && g.config.CutAfterChars > 0 && sent >= g.config.CutAfterChars {
 				send(ctx, stream, app.Delta{Err: ErrCut})
 				return
 			}
@@ -56,7 +58,7 @@ func (g *Generator) Generate(ctx context.Context, request app.GenerateRequest) (
 				return
 			}
 		}
-		if g.config.CutAfterChars > 0 && sent >= g.config.CutAfterChars {
+		if request.Written == "" && g.config.CutAfterChars > 0 && sent >= g.config.CutAfterChars {
 			send(ctx, stream, app.Delta{Err: ErrCut})
 		}
 	}()
@@ -102,6 +104,20 @@ func splitPieces(text string) []string {
 		index = end
 	}
 	return pieces
+}
+
+// remainingText 按「一次生成」的完整正文裁掉已经保存的前缀。
+// 前缀不是完整正文的开头时，退回完整正文，保证不会凭空丢字。
+func remainingText(full, written string) string {
+	runes := []rune(full)
+	prefix := []rune(written)
+	if len(prefix) == 0 || len(prefix) > len(runes) {
+		return full
+	}
+	if string(runes[:len(prefix)]) != written {
+		return full
+	}
+	return string(runes[len(prefix):])
 }
 
 func responseText(request app.GenerateRequest) string {
