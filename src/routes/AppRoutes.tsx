@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Route, Routes } from 'react-router';
+import { ClaimRetryNotice } from '../contexts/account/ui';
 import { HomePage } from '../contexts/catalog/ui';
 import { ComposePage, GroupChatPage, SageChatPage } from '../contexts/conversation/ui';
 
@@ -19,6 +20,8 @@ export function AppRoutes() {
         <Route path="/group/:id" element={<GroupChatPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
+      {/* 认领失败的提示跟着账户状态走，落在哪个页面都在。 */}
+      <ClaimRetryNotice />
     </Suspense>
   );
 }

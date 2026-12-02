@@ -7,7 +7,7 @@ import { createStaticMePort } from '../../../test/mePort';
 import { conversationQueryRootKey } from '../../conversation/app/conversation';
 import type { GuestClaimPort, LoginPort } from '../app/me';
 import { viewerQueryKey } from '../app/me';
-import { AccountProvider, useSignIn } from './accountProvider';
+import { AccountProvider, useClaimRetry, useSignIn } from './accountProvider';
 
 type Harness = {
   readonly claims: string[];
@@ -52,6 +52,10 @@ function setup(options: {
   return { claims, invalidated, wrapper };
 }
 
+function useSignInAndClaimRetry() {
+  return { signIn: useSignIn(), claimRetry: useClaimRetry() };
+}
+
 async function signInThrough(harness: Harness): Promise<void> {
   const { result } = renderHook(() => useSignIn(), { wrapper: harness.wrapper });
   await act(async () => {
@@ -83,5 +87,66 @@ describe('useSignIn', () => {
     await expect(signInThrough(harness)).resolves.toBeUndefined();
     expect(harness.claims).toHaveLength(1);
     expect(harness.invalidated).toContain(viewerQueryKey[0]);
+  });
+});
+
+describe('认领失败', () => {
+  it('认领失败不阻塞登录，但留下一次可重试的提示并写警告日志', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const harness = setup({ claim: () => Promise.reject(new Error('db down')) });
+    const { result } = renderHook(() => useSignInAndClaimRetry(), { wrapper: harness.wrapper });
+
+    await act(async () => {
+      await result.current.signIn();
+    });
+
+    expect(harness.claims).toEqual(['guest-before']);
+    expect(harness.invalidated).toContain(viewerQueryKey[0]);
+    expect(result.current.claimRetry).not.toBeNull();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('重试认领成功后提示消失，只再认领一次', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let attempts = 0;
+    const harness = setup({
+      claim: () => {
+        attempts += 1;
+        return attempts === 1 ? Promise.reject(new Error('db down')) : Promise.resolve(1);
+      },
+    });
+    const { result } = renderHook(() => useSignInAndClaimRetry(), { wrapper: harness.wrapper });
+
+    await act(async () => {
+      await result.current.signIn();
+    });
+    expect(result.current.claimRetry).not.toBeNull();
+
+    await act(async () => {
+      await result.current.claimRetry?.retry();
+    });
+
+    expect(harness.claims).toEqual(['guest-before', 'guest-before']);
+    expect(result.current.claimRetry).toBeNull();
+    expect(harness.invalidated).toContain(conversationQueryRootKey[0]);
+    warn.mockRestore();
+  });
+
+  it('点「不用了」收起提示，不再重试', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const harness = setup({ claim: () => Promise.reject(new Error('db down')) });
+    const { result } = renderHook(() => useSignInAndClaimRetry(), { wrapper: harness.wrapper });
+
+    await act(async () => {
+      await result.current.signIn();
+    });
+    act(() => {
+      result.current.claimRetry?.dismiss();
+    });
+
+    expect(result.current.claimRetry).toBeNull();
+    expect(harness.claims).toEqual(['guest-before']);
+    warn.mockRestore();
   });
 });
