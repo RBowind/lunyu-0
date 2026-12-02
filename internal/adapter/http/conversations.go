@@ -319,6 +319,9 @@ func (s *Server) writeConversationError(w http.ResponseWriter, r *http.Request, 
 	case errors.Is(err, conversationapp.ErrMatchEmpty):
 		status = http.StatusUnprocessableEntity
 		body = errorResponse{Code: "MATCH_EMPTY", Message: "这一批没有可论见的智者"}
+	case errors.Is(err, conversationapp.ErrMentionNotInSeats):
+		status = http.StatusBadRequest
+		body = errorResponse{Code: "INVALID_INPUT", Message: "被点者不在这一轮的阵容里"}
 	case errors.Is(err, conversationapp.ErrInvalidInput):
 		status = http.StatusBadRequest
 		body = errorResponse{Code: "INVALID_INPUT", Message: "请求缺少必要字段"}

@@ -59,7 +59,7 @@ func NewStartRound(
 
 // Execute 定下阵容、落库本轮与全部应答占位，再按座位顺序逐位生成；流开始后的失败以事件收尾。
 func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink EventSink) error {
-	if input.Trigger != conversation.TriggerQuestion {
+	if !supportedTrigger(input.Trigger) {
 		return ErrUnsupportedTrigger
 	}
 	if input.RequestID == "" {
@@ -79,6 +79,13 @@ func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink E
 	}
 	if current.Kind != conversation.KindSingle && current.Kind != conversation.KindGroup {
 		return ErrUnsupportedKind
+	}
+	// 追问与点名只属于群聊：私聊固定一位，没有阵容可沿用。
+	if current.Kind == conversation.KindSingle && input.Trigger != conversation.TriggerQuestion {
+		return ErrUnsupportedTrigger
+	}
+	if (input.Trigger == conversation.TriggerMention) != (input.MentionSageID != nil) {
+		return ErrInvalidInput
 	}
 
 	if input.Owner.Type == conversation.OwnerAccount {
@@ -109,9 +116,24 @@ func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink E
 	} else if generating {
 		return ErrRoundInProgress
 	}
-	seats, err := uc.resolveSeats(ctx, current, userInput)
+	seats, err := uc.resolveSeats(ctx, current, userInput, input.Trigger)
 	if err != nil {
 		return err
+	}
+	// 阵容标识先留一份：点名只让被点者应答，但落库的阵容仍是完整当轮阵容。
+	rosterIDs := make([]int, len(seats))
+	for index := range seats {
+		rosterIDs[index] = seats[index].sage.ID
+	}
+	var roundContext *RoundContext
+	if input.Trigger != conversation.TriggerQuestion {
+		roundContext = uc.roundContext(ctx, current.ID, userInput, input.Trigger, seats)
+	}
+	if input.Trigger == conversation.TriggerMention {
+		seats, err = mentionSeats(seats, *input.MentionSageID)
+		if err != nil {
+			return err
+		}
 	}
 
 	if err := uc.quota.Consume(ctx, current, input.GuestIP); err != nil {
@@ -124,6 +146,7 @@ func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink E
 		ConversationID: current.ID,
 		RequestID:      input.RequestID,
 		Trigger:        input.Trigger,
+		MentionSageID:  input.MentionSageID,
 		UserInput:      userInput,
 		Status:         conversation.RoundGenerating,
 		CreatedAt:      now,
@@ -161,11 +184,7 @@ func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink E
 		storedReplies []conversation.Message
 	)
 	if current.Kind == conversation.KindGroup {
-		seatIDs := make([]int, len(seats))
-		for index := range seats {
-			seatIDs[index] = seats[index].sage.ID
-		}
-		storedRound, storedUser, storedReplies, err = uc.repository.CreateGroupRound(ctx, round, userMessage, replies, seatIDs)
+		storedRound, storedUser, storedReplies, err = uc.repository.CreateGroupRound(ctx, round, userMessage, replies, rosterIDs)
 	} else {
 		var storedReply conversation.Message
 		storedRound, storedUser, storedReply, err = uc.repository.CreateRound(ctx, round, userMessage, replies[0])
@@ -179,7 +198,8 @@ func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink E
 		uc.abort(ctx, storedReplies, storedRound.ID)
 		return nil
 	}
-	if current.Kind == conversation.KindGroup {
+	// 阵容只在开新一场时下发；追问与点名沿用当轮阵容，客户端已经知道。
+	if current.Kind == conversation.KindGroup && input.Trigger == conversation.TriggerQuestion {
 		assignments := make([]SeatAssignment, len(seats))
 		for index, item := range seats {
 			assignments[index] = SeatAssignment{Seat: item.number, SageID: item.sage.ID}
@@ -190,13 +210,29 @@ func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink E
 		}
 	}
 	return uc.streamSeats(
-		ctx, storedRound, storedReplies, seats, userInput,
+		ctx, storedRound, storedReplies, seats, userInput, roundContext,
 		current.Kind == conversation.KindGroup, newBillingState(input.Owner, storedRound.ID), sink,
 	)
 }
 
+// supportedTrigger 判断触发方式是否已开放：开新一场、追问与点名。
+func supportedTrigger(trigger conversation.Trigger) bool {
+	switch trigger {
+	case conversation.TriggerQuestion, conversation.TriggerFollowup, conversation.TriggerMention:
+		return true
+	default:
+		return false
+	}
+}
+
 // resolveSeats 返回本轮阵容：私聊固定一位；群聊已有阵容就沿用，否则按话题一次选出。
-func (uc *StartRound) resolveSeats(ctx context.Context, item conversation.Conversation, topic string) ([]seat, error) {
+// 追问与点名只沿用已有阵容，没有阵容时按畸形请求拒绝，不重新选人。
+func (uc *StartRound) resolveSeats(
+	ctx context.Context,
+	item conversation.Conversation,
+	topic string,
+	trigger conversation.Trigger,
+) ([]seat, error) {
 	switch item.Kind {
 	case conversation.KindSingle:
 		if item.SageID == nil {
@@ -208,23 +244,23 @@ func (uc *StartRound) resolveSeats(ctx context.Context, item conversation.Conver
 		}
 		return []seat{{number: 1, sage: sage}}, nil
 	case conversation.KindGroup:
-		return uc.groupSeats(ctx, item, topic)
+		return uc.groupSeats(ctx, item, topic, trigger)
 	default:
 		return nil, ErrUnsupportedKind
 	}
 }
 
-func (uc *StartRound) groupSeats(ctx context.Context, item conversation.Conversation, topic string) ([]seat, error) {
+func (uc *StartRound) groupSeats(
+	ctx context.Context,
+	item conversation.Conversation,
+	topic string,
+	trigger conversation.Trigger,
+) ([]seat, error) {
 	if len(item.Seats) >= conversation.MinSeats {
-		seats := make([]seat, 0, len(item.Seats))
-		for index, id := range item.Seats {
-			sage, err := uc.sages.OnlineSage(ctx, id)
-			if err != nil {
-				return nil, err
-			}
-			seats = append(seats, seat{number: index + 1, sage: sage})
-		}
-		return seats, nil
+		return uc.seatsByID(ctx, item.Seats)
+	}
+	if trigger != conversation.TriggerQuestion {
+		return nil, ErrInvalidInput
 	}
 
 	candidates, err := uc.sages.OnlineSages(ctx)
@@ -257,6 +293,49 @@ func (uc *StartRound) groupSeats(ctx context.Context, item conversation.Conversa
 		return nil, ErrMatchEmpty
 	}
 	return seats, nil
+}
+
+// seatsByID 按给定标识与顺序落座，座位号从 1 递增。
+func (uc *StartRound) seatsByID(ctx context.Context, ids []int) ([]seat, error) {
+	seats := make([]seat, 0, len(ids))
+	for index, id := range ids {
+		sage, err := uc.sages.OnlineSage(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		seats = append(seats, seat{number: index + 1, sage: sage})
+	}
+	return seats, nil
+}
+
+// mentionSeats 把阵容收窄到被点的一位，座位号保持当轮阵容里的位置。
+func mentionSeats(seats []seat, sageID int) ([]seat, error) {
+	for _, item := range seats {
+		if item.sage.ID == sageID {
+			return []seat{item}, nil
+		}
+	}
+	return nil, ErrMentionNotInSeats
+}
+
+// roundContext 组装追问与点名的上一轮上下文：上一轮的话题与当轮阵容。
+func (uc *StartRound) roundContext(
+	ctx context.Context,
+	conversationID, topic string,
+	trigger conversation.Trigger,
+	seats []seat,
+) *RoundContext {
+	names := make([]string, 0, len(seats))
+	for _, item := range seats {
+		names = append(names, item.sage.Name)
+	}
+	item := &RoundContext{Trigger: trigger, Topic: topic, Seats: names}
+	previous, found, err := uc.repository.LatestRound(ctx, conversationID)
+	if err != nil || !found || previous.UserInput == "" {
+		return item
+	}
+	item.Topic = previous.UserInput
+	return item
 }
 
 // billingState 记录本轮按条计费的进度；游客没有这一份。
@@ -293,6 +372,7 @@ func (uc *StartRound) streamSeats(
 	replies []conversation.Message,
 	seats []seat,
 	userInput string,
+	roundContext *RoundContext,
 	announce bool,
 	billing *billingState,
 	sink EventSink,
@@ -308,7 +388,7 @@ func (uc *StartRound) streamSeats(
 			}
 		}
 		written, ok := uc.streamSeat(
-			ctx, reply, replies[index+1:], item.sage, userInput, earlier, billing, sink,
+			ctx, reply, replies[index+1:], item.sage, userInput, earlier, roundContext, billing, sink,
 		)
 		if !ok {
 			return nil
@@ -337,6 +417,7 @@ func (uc *StartRound) streamSeat(
 	sage SageProfile,
 	userInput string,
 	earlier []SeatSpeech,
+	roundContext *RoundContext,
 	billing *billingState,
 	sink EventSink,
 ) (string, bool) {
@@ -344,7 +425,8 @@ func (uc *StartRound) streamSeat(
 	defer cancelUpstream()
 
 	stream, err := uc.generator.Generate(
-		upstreamCtx, GenerateRequest{Sage: sage, Input: userInput, Earlier: earlier},
+		upstreamCtx,
+		GenerateRequest{Sage: sage, Input: userInput, Earlier: earlier, Context: roundContext},
 	)
 	if err != nil {
 		uc.cutSeat(ctx, reply, nil, sink, true)

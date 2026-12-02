@@ -532,3 +532,164 @@ describe('鱼元的圆桌', () => {
     expect(await screen.findByRole('button', { name: '补额' })).toBeVisible();
   });
 });
+
+describe('轮后的追问与点名', () => {
+  const followupTopic = '那要怎样才算想清楚？';
+  const roster: readonly number[] = [3, 4, 1];
+
+  const settledMessages = (): MessagePage =>
+    page([
+      { id: 'user-1', seq: 1, role: 'user', sageId: null, content: topic, status: 'done' },
+      { id: 'm1', seq: 2, role: 'sage', sageId: 3, content: '孔子说', status: 'done' },
+      { id: 'm2', seq: 3, role: 'sage', sageId: 4, content: '老子说', status: 'done' },
+      { id: 'm3', seq: 4, role: 'sage', sageId: 1, content: '苏格拉底说', status: 'done' },
+    ]);
+
+  function laterMessages(items: readonly { sageId: number; content: string }[]): MessagePage {
+    const base = settledMessages();
+    return page([
+      ...base.items,
+      ...items.map((item, index) => ({
+        id: `n${String(index + 1)}`,
+        seq: 5 + index,
+        role: 'sage' as const,
+        sageId: item.sageId,
+        content: item.content,
+        status: 'done' as const,
+      })),
+    ]);
+  }
+
+  it('轮结清后追问沿用原阵容，三位各答一次并在轮末刷新余额', async () => {
+    const started: StartRoundArguments[] = [];
+    const answers = ['孔子答', '老子答', '苏格拉底答'];
+    let answered = false;
+    let balanceFish = 10_000;
+    let reads = 0;
+    const mePort: MePort = {
+      read() {
+        reads += 1;
+        return Promise.resolve({
+          authed: true,
+          balanceFish,
+          guestRemaining: null,
+          profileCompleted: true,
+        });
+      },
+      saveProfile() {
+        return Promise.reject(new Error('不该写资料'));
+      },
+    };
+    const events: StreamEvent[] = [];
+    roster.forEach((sageId, index) => {
+      events.push(
+        seatStart(index + 1, sageId),
+        seatDelta(index + 1, answers[index] ?? ''),
+        seatDone(index + 1),
+      );
+    });
+    events.push({
+      type: 'round_settled',
+      roundId: 'r2',
+      status: 'settled',
+      chargedCount: 3,
+      balanceFish: 9_880,
+    });
+
+    const fake = createFakePort({
+      conversationId: 'group-three',
+      messages: () =>
+        answered
+          ? laterMessages(roster.map((sageId, index) => ({ sageId, content: answers[index] ?? '' })))
+          : settledMessages(),
+      events,
+      delayMs: 10,
+      onRound: (arguments_) => {
+        started.push(arguments_);
+      },
+      onEmit: (event) => {
+        if (event.type === 'round_settled') {
+          answered = true;
+          balanceFish = 9_880;
+        }
+      },
+      mePort,
+    });
+    renderApp(['/group/group-three'], { conversationPort: fake.port, mePort });
+
+    expect(await screen.findByRole('textbox', { name: '发送' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '点名一位智者' })).toBeVisible();
+
+    await userEvent.type(screen.getByRole('textbox', { name: '发送' }), followupTopic);
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    await waitFor(() => expect(fake.rounds()).toBe(1));
+    expect(started[0]?.trigger).toBe('followup');
+    expect(started[0]?.mentionSageId).toBeUndefined();
+    expect(started[0]?.input).toBe(followupTopic);
+
+    // 追问不再发 seats 事件，界面照原阵容摆出三位并逐位落笔。
+    expect(await screen.findByText('孔子答')).toBeVisible();
+    expect(await screen.findByText('老子答')).toBeVisible();
+    expect(await screen.findByText('苏格拉底答')).toBeVisible();
+    expect(document.querySelector('.ly-roster__count')?.textContent).toBe('阵容 3 位');
+
+    // 轮末一口气刷新余额：三位各扣 40。
+    await waitFor(() => expect(document.querySelector('.ly-balance')?.textContent).toBe('9,880鱼元'));
+    expect(reads).toBe(2);
+  });
+
+  it('点名浮层只列当轮阵容，只有被点者答一条', async () => {
+    const started: StartRoundArguments[] = [];
+    let answered = false;
+    const fake = createFakePort({
+      conversationId: 'group-three',
+      messages: () =>
+        answered
+          ? laterMessages([{ sageId: 4, content: '老子答' }])
+          : settledMessages(),
+      events: [
+        seatStart(2, 4),
+        seatDelta(2, '老子答'),
+        seatDone(2),
+        { type: 'round_settled', roundId: 'r2', status: 'settled', chargedCount: 1, balanceFish: 9_960 },
+      ],
+      delayMs: 10,
+      onRound: (arguments_) => {
+        started.push(arguments_);
+      },
+      onEmit: (event) => {
+        if (event.type === 'round_settled') answered = true;
+      },
+    });
+    renderApp(['/group/group-three'], { conversationPort: fake.port });
+
+    await userEvent.click(await screen.findByRole('button', { name: '点名一位智者' }));
+
+    const sheet = await screen.findByRole('dialog', { name: '点名一位智者' });
+    expect(within(sheet).getByRole('button', { name: '孔子' })).toBeVisible();
+    expect(within(sheet).getByRole('button', { name: '老子' })).toBeVisible();
+    expect(within(sheet).getByRole('button', { name: '苏格拉底' })).toBeVisible();
+    expect(within(sheet).queryByRole('button', { name: '庄子' })).toBeNull();
+    expect(within(sheet).queryByRole('button', { name: '悉达多-乔达摩' })).toBeNull();
+
+    await userEvent.click(within(sheet).getByRole('button', { name: '老子' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByText('@老子')).toBeVisible();
+
+    await userEvent.type(screen.getByRole('textbox', { name: '发送' }), '老子，你怎么看？');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    await waitFor(() => expect(fake.rounds()).toBe(1));
+    expect(started[0]?.trigger).toBe('mention');
+    expect(started[0]?.mentionSageId).toBe(4);
+
+    expect(await screen.findByText('老子答')).toBeVisible();
+    expect(screen.queryByText('孔子答')).toBeNull();
+    expect(screen.queryByText('苏格拉底答')).toBeNull();
+    expect(document.querySelector('.ly-roster__count')?.textContent).toBe('阵容 3 位');
+    // 四位应答都在页面上：原阵容三位，加上被点者新答的一条，没有多余座位。
+    expect(document.querySelectorAll('.ly-turn')).toHaveLength(4);
+  });
+});
+

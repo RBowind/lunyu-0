@@ -12,6 +12,12 @@ export type GroupTurn = {
   readonly status: MessageStatus;
 };
 
+// 追问与点名沿用当轮阵容：调用方把已知座位传进来，服务端不再发 seats 事件。
+export type GroupRoundOptions = {
+  readonly trigger?: 'followup' | 'mention';
+  readonly mentionSageId?: number;
+};
+
 export type GroupRoundFailure = {
   readonly code: string;
   readonly message: string;
@@ -54,10 +60,12 @@ function turnFailure(error: unknown, topic: string): GroupRoundFailure {
 
 export function useGroupRound({
   conversationId,
+  seats,
   onSettled,
   onQuotaExhausted,
 }: {
   conversationId: string | undefined;
+  seats: readonly SeatAssignment[] | null;
   onSettled: () => Promise<unknown>;
   onQuotaExhausted?: () => void;
 }) {
@@ -67,14 +75,38 @@ export function useGroupRound({
   const sendingRef = useRef(false);
 
   const send = useCallback(
-    async (raw: string) => {
+    async (raw: string, options?: GroupRoundOptions) => {
       if (conversationId === undefined || sendingRef.current) return;
       const text = Array.from(raw.trim()).slice(0, 1000).join('');
       if (text === '') return;
+      const trigger = options?.trigger ?? 'question';
+      const mentionSageId = options?.mentionSageId;
       sendingRef.current = true;
       const controller = new AbortController();
       controllerRef.current = controller;
-      setState({ phase: 'matching', topic: text, seats: null, turns: [], failure: null });
+      if (trigger === 'question') {
+        setState({ phase: 'matching', topic: text, seats: null, turns: [], failure: null });
+      } else {
+        // 阵容不变：直接用当轮座位把各席位摆成思考中，等 seat_start 逐个接手。
+        const roster = seats ?? [];
+        const seated =
+          mentionSageId === undefined
+            ? roster
+            : roster.filter((seat) => seat.sageId === mentionSageId);
+        setState({
+          phase: 'streaming',
+          topic: text,
+          seats: roster,
+          turns: seated.map((seat) => ({
+            seat: seat.seat,
+            sageId: seat.sageId,
+            messageId: null,
+            text: '',
+            status: 'thinking',
+          })),
+          failure: null,
+        });
+      }
 
       let failure: GroupRoundFailure | null = null;
       let halted = false;
@@ -84,6 +116,8 @@ export function useGroupRound({
           conversationId,
           requestId: newRequestId(),
           input: text,
+          trigger,
+          ...(mentionSageId === undefined ? {} : { mentionSageId }),
           signal: controller.signal,
         })) {
           if (event.type === 'seats') {
@@ -173,7 +207,7 @@ export function useGroupRound({
       // 余额不足：该位中断或服务端没建轮，只提示补额。
       if (halted || quotaBlocked) onQuotaExhausted?.();
     },
-    [conversationId, onQuotaExhausted, onSettled, port],
+    [conversationId, onQuotaExhausted, onSettled, port, seats],
   );
 
   const retry = useCallback(() => {

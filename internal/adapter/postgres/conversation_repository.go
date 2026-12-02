@@ -72,6 +72,22 @@ func (r *ConversationRepository) GetConversation(ctx context.Context, id string)
 
 const roundColumns = "id, conversation_id, seq, request_id, trigger, mention_sage_id, user_input, status, charged_count, created_at, updated_at, settled_at"
 
+// LatestRound 返回会话里最近的一轮；还没有轮时 found 为 false。
+func (r *ConversationRepository) LatestRound(ctx context.Context, conversationID string) (conversation.Round, bool, error) {
+	row := r.pool.QueryRow(ctx,
+		"select "+roundColumns+" from rounds where conversation_id = $1 order by seq desc limit 1",
+		conversationID,
+	)
+	item, err := scanRound(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return conversation.Round{}, false, nil
+	}
+	if err != nil {
+		return conversation.Round{}, false, fmt.Errorf("latest round: %w", err)
+	}
+	return item, true, nil
+}
+
 // FindRoundByRequestID 按请求标识取轮，用于去重。
 func (r *ConversationRepository) FindRoundByRequestID(ctx context.Context, conversationID, requestID string) (conversation.Round, bool, error) {
 	row := r.pool.QueryRow(ctx,

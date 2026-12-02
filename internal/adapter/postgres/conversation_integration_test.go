@@ -430,6 +430,13 @@ var _ = Describe("群聊存储", func() {
 		Expect(storedSecondUser.Seq).To(Equal(5))
 		Expect(storedSecondReplies[0].Seq).To(Equal(6))
 		Expect(storedSecondReplies[2].Seq).To(Equal(8))
+
+		// 最近一轮按序号倒序取：追问与点名靠它拿到上一轮的话题。
+		latest, found, err := conversationRepo().LatestRound(ctx, item.ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(latest.ID).To(Equal(storedSecond.ID))
+		Expect(latest.UserInput).To(Equal("话题"))
 	})
 
 	It("列出全部在线智者，含身份与思想", func(ctx SpecContext) {

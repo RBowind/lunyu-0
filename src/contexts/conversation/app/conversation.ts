@@ -15,10 +15,15 @@ export type MessagePageQuery = {
   readonly limit?: number;
 };
 
+// 一轮的由来：提问开新桌；追问沿用当轮阵容让全部座位再答；点名只让被点者答一条。
+export type RoundTrigger = 'question' | 'followup' | 'mention';
+
 export type StartRoundArguments = {
   readonly conversationId: string;
   readonly requestId: string;
   readonly input: string;
+  readonly trigger?: RoundTrigger;
+  readonly mentionSageId?: number;
   readonly signal: AbortSignal;
 };
 

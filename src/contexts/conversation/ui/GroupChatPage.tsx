@@ -17,6 +17,8 @@ const EMPTY_HINT = '先写一句再发送';
 const MATCH_EMPTY_MESSAGE = '这一批没有可论见的智者';
 const MATCHING_TEXT = '正在按话题匹配阵容';
 const ROSTER_LIVE = '正在论见';
+const MENTION_TITLE = '点名一位智者';
+const MENTION_TEXT = '只有被点到的一位接过这一问，阵容不变。';
 const MAX_INPUT = 1000;
 
 // 同一会话的自动开桌只跑一次，避免开发态重复挂载时重复开轮。
@@ -34,6 +36,15 @@ function StopIcon() {
   return (
     <svg className="od-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
       <rect x="6" y="6" width="8" height="8" rx="1.5" />
+    </svg>
+  );
+}
+
+function AtIcon() {
+  return (
+    <svg className="od-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+      <circle cx="10" cy="10" r="2" />
+      <path d="M12 10v2.2a2.3 2.3 0 0 0 4.6 0V10a6.6 6.6 0 1 0-2.6 5.2" />
     </svg>
   );
 }
@@ -112,6 +123,69 @@ function GroupTurnView({
         {speaking ? <span className="ly-cursor" /> : null}
       </div>
     </article>
+  );
+}
+
+// 点名浮层只列当轮阵容：在这一轮里说过话的智者，不重选、不新增。
+function MentionSheet({
+  seats,
+  sages,
+  onPick,
+  onClose,
+}: {
+  seats: readonly SeatAssignment[];
+  sages: ReadonlyMap<number, Sage>;
+  onPick: (seat: SeatAssignment) => void;
+  onClose: () => void;
+}) {
+  return (
+    <dialog className="od-dialog od-dialog--sheet" open aria-labelledby="ly-mention-title">
+      <div className="backdrop" />
+      <div className="sheet">
+        <h2 className="ly-sheet__title" id="ly-mention-title">
+          {MENTION_TITLE}
+        </h2>
+        <p className="ly-sheet__text">{MENTION_TEXT}</p>
+        <div className="ly-wall ly-mention__wall">
+          {seats.map((seat) => {
+            const sage = sages.get(seat.sageId);
+            const portrait = resolvePortrait(
+              sage === undefined
+                ? `assets/portraits/sage-${String(seat.sageId)}.webp`
+                : sage.portraitUrl,
+            );
+            return (
+              <button
+                key={seat.seat}
+                className="ly-sage"
+                type="button"
+                onClick={() => {
+                  onPick(seat);
+                }}
+              >
+                {portrait === undefined ? (
+                  <span className="ly-sage__portrait" aria-hidden="true" />
+                ) : (
+                  <img
+                    className="ly-sage__portrait"
+                    src={portrait}
+                    alt=""
+                    width={76}
+                    height={76}
+                  />
+                )}
+                <span className="ly-sage__name">{sage?.name ?? `第 ${String(seat.seat)} 位`}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="ly-sheet__actions">
+          <button className="ly-btn ly-btn--quiet" type="button" onClick={onClose}>
+            取消
+          </button>
+        </div>
+      </div>
+    </dialog>
   );
 }
 
@@ -208,13 +282,21 @@ export function GroupChatPage() {
   const onQuotaExhausted = useCallback(() => {
     setQuotaExhausted(true);
   }, []);
+  const persisted = useMemo(
+    () => (messages.data?.pages ?? []).flatMap((page) => page.items),
+    [messages.data],
+  );
+  const persistedSeats = useMemo(() => deriveSeats(persisted), [persisted]);
   const { state, send, retry, stop } = useGroupRound({
     conversationId,
+    seats: persistedSeats,
     onSettled,
     onQuotaExhausted,
   });
   const [draft, setDraft] = useState('');
   const [hint, setHint] = useState<string | null>(null);
+  const [mentionOpen, setMentionOpen] = useState(false);
+  const [mentionTarget, setMentionTarget] = useState<SeatAssignment | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const autoStarted = useRef(false);
 
@@ -232,10 +314,6 @@ export function GroupChatPage() {
     }
   }, [profileRequired]);
 
-  const persisted = useMemo(
-    () => (messages.data?.pages ?? []).flatMap((page) => page.items),
-    [messages.data],
-  );
   const streaming = state.phase !== 'idle';
   const pendingStart =
     initialTopic !== undefined &&
@@ -243,7 +321,7 @@ export function GroupChatPage() {
     state.failure === null &&
     persisted.length === 0;
   const matching = state.phase === 'matching' || pendingStart;
-  const seats = state.seats ?? deriveSeats(persisted);
+  const seats = state.seats ?? persistedSeats;
   const failure = state.failure;
   const matchFailed = failure !== null && failure.code === 'match-empty';
 
@@ -281,6 +359,8 @@ export function GroupChatPage() {
   );
   const firstTopic = persisted.find((message) => message.role === 'user')?.content;
   const topic = state.topic !== '' ? state.topic : (initialTopic ?? firstTopic);
+  const sageName = (seat: SeatAssignment): string =>
+    sageByID.get(seat.sageId)?.name ?? `第 ${String(seat.seat)} 位`;
 
   const submit = () => {
     if (streaming) return;
@@ -296,6 +376,17 @@ export function GroupChatPage() {
     }
     setHint(null);
     setDraft('');
+    if (mentionTarget !== null) {
+      const target = mentionTarget;
+      setMentionTarget(null);
+      void send(text, { trigger: 'mention', mentionSageId: target.sageId });
+      return;
+    }
+    // 已经开过一轮：这一句接在当轮阵容上追问，不重选人。
+    if (persisted.length > 0 && persistedSeats !== null) {
+      void send(text, { trigger: 'followup' });
+      return;
+    }
     void send(text);
   };
 
@@ -392,12 +483,28 @@ export function GroupChatPage() {
 
   const canCompose =
     failure === null && !matching && seats !== null && seats.length > 0;
+  const canMention = seats !== null && seats.length > 0;
 
   // 余额不足一条时输入位转虚线，主行动变补额；补额抽屉归议题 16。
   const composer = quotaInsufficient ? (
     <QuotaComposer />
   ) : (
     <div className="ly-composer">
+      {mentionTarget === null ? null : (
+        <div className="ly-composer__at">
+          <button
+            className="ly-chip"
+            type="button"
+            aria-label={`取消点名 ${sageName(mentionTarget)}`}
+            onClick={() => {
+              setMentionTarget(null);
+            }}
+          >
+            <span>@{sageName(mentionTarget)}</span>
+            <span aria-hidden="true"> ×</span>
+          </button>
+        </div>
+      )}
       <div className="ly-composer__row">
         <textarea
           className="ly-composer__field"
@@ -422,14 +529,28 @@ export function GroupChatPage() {
             <StopIcon />
           </button>
         ) : (
-          <button
-            className="ly-iconbtn ly-iconbtn--send"
-            type="button"
-            aria-label="发送"
-            onClick={submit}
-          >
-            <SendIcon />
-          </button>
+          <>
+            {canMention ? (
+              <button
+                className="ly-iconbtn"
+                type="button"
+                aria-label={MENTION_TITLE}
+                onClick={() => {
+                  setMentionOpen(true);
+                }}
+              >
+                <AtIcon />
+              </button>
+            ) : null}
+            <button
+              className="ly-iconbtn ly-iconbtn--send"
+              type="button"
+              aria-label="发送"
+              onClick={submit}
+            >
+              <SendIcon />
+            </button>
+          </>
         )}
       </div>
       {hint === null ? null : (
@@ -450,6 +571,19 @@ export function GroupChatPage() {
           kind="group"
           onClose={() => {
             setQuotaExhausted(false);
+          }}
+        />
+      ) : null}
+      {mentionOpen && seats !== null ? (
+        <MentionSheet
+          seats={seats}
+          sages={sageByID}
+          onPick={(seat) => {
+            setMentionTarget(seat);
+            setMentionOpen(false);
+          }}
+          onClose={() => {
+            setMentionOpen(false);
           }}
         />
       ) : null}
