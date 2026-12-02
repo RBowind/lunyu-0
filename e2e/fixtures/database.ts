@@ -18,14 +18,43 @@ export function resolveE2eDatabaseUrl(): string {
 
 const DATABASE_URL = resolveE2eDatabaseUrl();
 
+// 主机没装 psql 客户端时，改用容器自带的 psql。
+const DB_CONTAINER = process.env.LUNYU_E2E_DB_CONTAINER ?? 'lunyu-postgres';
+
 function quote(value: string): string {
   return "'" + value.split("'").join("''") + "'";
 }
 
 export function runSQL(statement: string): string {
-  return execFileSync('psql', [DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-tA', '-c', statement], {
-    encoding: 'utf8',
-  }).trim();
+  try {
+    return execFileSync(
+      'psql',
+      [DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-tA', '-c', statement],
+      { encoding: 'utf8' },
+    ).trim();
+  } catch (error) {
+    // 主机没有 psql 才换容器；连接失败之类的错误照旧抛出去。
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    const url = new URL(DATABASE_URL);
+    return execFileSync(
+      'docker',
+      [
+        'exec',
+        DB_CONTAINER,
+        'psql',
+        '-U',
+        decodeURIComponent(url.username),
+        '-d',
+        url.pathname.replace(/^\//, ''),
+        '-v',
+        'ON_ERROR_STOP=1',
+        '-tA',
+        '-c',
+        statement,
+      ],
+      { encoding: 'utf8' },
+    ).trim();
+  }
 }
 
 export function insertInviteCode(code: string, amountFish = 50_000): void {
