@@ -71,7 +71,7 @@ func newAccountAPI(repository *fakeAccountRepository, quota apihandler.GuestQuot
 		Complete: accountapp.NewCompleteProfile(repository, fixedClock{}),
 	}
 	handler := apihandler.NewServerWithAccounts(
-		&fakeLister{}, &fakeReady{}, apihandler.ConversationUseCases{}, accounts, quota, logger,
+		&fakeLister{}, &fakeReady{}, apihandler.ConversationUseCases{}, accounts, quota, apihandler.CodeUseCases{}, logger,
 	).Handler()
 	return httptest.NewServer(handler)
 }
