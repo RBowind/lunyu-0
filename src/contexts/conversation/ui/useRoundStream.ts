@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { isAbortError, type ContinueAction } from '../app/conversation';
+import { ConversationError, isAbortError, type ContinueAction } from '../app/conversation';
 import type { MessageStatus } from '../domain/message';
 import { useConversationPort } from './conversationProvider';
 
@@ -41,9 +41,11 @@ function delay(milliseconds: number): Promise<void> {
 export function useRoundStream({
   conversationId,
   onSettled,
+  onGuestExhausted,
 }: {
   conversationId: string | undefined;
   onSettled: () => Promise<unknown>;
+  onGuestExhausted?: () => void;
 }) {
   const port = useConversationPort();
   const [state, setState] = useState<RoundState>(idleState);
@@ -65,7 +67,7 @@ export function useRoundStream({
       let userMessageId: string | null = null;
       let finalStatus: MessageStatus = 'cut';
       let cut = false;
-
+      let guestExhausted = false;
       try {
         for await (const event of port.startRound({
           conversationId,
@@ -105,15 +107,28 @@ export function useRoundStream({
           }
         }
       } catch (error) {
-        if (!isAbortError(error)) {
-          setState((current) =>
-            current.status === 'streaming'
-              ? { ...current, failure: CUT_FAILURE, replyStatus: 'cut' }
-              : current,
-          );
+        if (error instanceof ConversationError && error.code === 'guest-exhausted') {
+          guestExhausted = true;
+        } else {
+          if (!isAbortError(error)) {
+            setState((current) =>
+              current.status === 'streaming'
+                ? { ...current, failure: CUT_FAILURE, replyStatus: 'cut' }
+                : current,
+            );
+          }
+          cut = true;
+          finalStatus = 'cut';
         }
-        cut = true;
-        finalStatus = 'cut';
+      }
+
+      // 次数用尽时服务端没有建轮，本轮直接结束，不往对话流里写错误。
+      if (guestExhausted) {
+        controllerRef.current = null;
+        busyRef.current = false;
+        setState(idleState);
+        onGuestExhausted?.();
+        return;
       }
 
       // 断流后停在原处，等使用者选「重试」或「就这样吧」，不自动重连。
@@ -147,7 +162,7 @@ export function useRoundStream({
       busyRef.current = false;
       setState(idleState);
     },
-    [conversationId, onSettled, port],
+    [conversationId, onGuestExhausted, onSettled, port],
   );
 
   const stop = useCallback(() => {

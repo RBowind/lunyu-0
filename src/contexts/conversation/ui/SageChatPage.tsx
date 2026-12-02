@@ -215,11 +215,31 @@ function Notice({
   );
 }
 
+function GuestExhaustedDialog({ onLogin }: { onLogin: () => void }) {
+  return (
+    <dialog className="od-dialog od-dialog--modal" open aria-labelledby="guest-exhausted-title">
+      <div className="backdrop" />
+      <div className="modal-card">
+        <h2 className="ly-modal__title" id="guest-exhausted-title">
+          免费体验用完了
+        </h2>
+        <p className="ly-modal__text">登录后可以接着聊，这些对话留在账号里。</p>
+        <div className="ly-modal__actions">
+          <button className="ly-btn ly-btn--primary" type="button" onClick={onLogin}>
+            去登录
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
 function errorCodeOf(error: unknown): string | null {
   return error instanceof ConversationError ? error.code : null;
 }
 
-export function SageChatPage() {
+// 登录动作归议题 14；这里只留出口，不自己造登录页。
+export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
   const params = useParams();
   const sageId = Number(params.id);
   const validID = Number.isInteger(sageId) && sageId > 0;
@@ -234,7 +254,15 @@ export function SageChatPage() {
     await refreshLatest();
   }, [refreshLatest]);
 
-  const { state, send, stop, retry, accept } = useRoundStream({ conversationId, onSettled });
+  const [guestExhausted, setGuestExhausted] = useState(false);
+  const onGuestExhausted = useCallback(() => {
+    setGuestExhausted(true);
+  }, []);
+  const { state, send, stop, retry, accept } = useRoundStream({
+    conversationId,
+    onSettled,
+    onGuestExhausted,
+  });
   const [draft, setDraft] = useState('');
   const [hint, setHint] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -305,6 +333,11 @@ export function SageChatPage() {
     setHint(null);
     setDraft('');
     void send(candidate);
+  };
+
+  const login = () => {
+    setGuestExhausted(false);
+    onLogin?.();
   };
 
   const reload = () => {
@@ -514,6 +547,7 @@ export function SageChatPage() {
           )}
         </div>
       )}
+      {guestExhausted ? <GuestExhaustedDialog onLogin={login} /> : null}
     </div>
   );
 }

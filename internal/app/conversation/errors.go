@@ -16,6 +16,8 @@ var (
 	ErrUnsupportedTrigger = errors.New("unsupported trigger")
 	// ErrUnsupportedKind 表示本轮还不支持的会话类型。
 	ErrUnsupportedKind = errors.New("unsupported kind")
+	// ErrGuestExhausted 表示游客设备或出口的免费次数已经用完。
+	ErrGuestExhausted = errors.New("guest exhausted")
 	// ErrRoundNotPaused 表示该轮不在暂停态，不能续写。
 	ErrRoundNotPaused = errors.New("round not paused")
 	// ErrMessageNotFound 表示消息不存在，或不属于该轮、不是可续写的中断应答。

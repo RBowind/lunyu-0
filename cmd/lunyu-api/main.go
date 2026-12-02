@@ -62,6 +62,9 @@ func run() error {
 
 	conversationRepository := postgres.NewConversationRepository(pool)
 	conversationSages := postgres.NewConversationSageDirectory(pool)
+	guestQuota := conversationapp.NewGuestRoundQuota(
+		postgres.NewGuestQuotaRepository(pool), clock.System{},
+	)
 	generator := fake.New(fake.Config{
 		FirstTokenDelay: cfg.LLM.FirstTokenDelay,
 		CutAfterChars:   cfg.LLM.CutAfterChars,
@@ -70,7 +73,7 @@ func run() error {
 	conversationUseCases := apihandler.ConversationUseCases{
 		Open:     conversationapp.NewOpenConversation(conversationRepository, conversationSages, clock.System{}),
 		Messages: conversationapp.NewListMessages(conversationRepository),
-		Rounds:   conversationapp.NewStartRound(conversationRepository, conversationSages, generator, clock.System{}),
+		Rounds:   conversationapp.NewStartRound(conversationRepository, conversationSages, generator, clock.System{}, guestQuota),
 		Continue: conversationapp.NewContinueRound(conversationRepository, conversationSages, generator, clock.System{}),
 	}
 

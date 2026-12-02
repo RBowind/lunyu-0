@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"net/netip"
 	"time"
 
 	"lunyu/internal/domain/conversation"
@@ -15,6 +16,8 @@ type StartRoundInput struct {
 	Input          string
 	Trigger        conversation.Trigger
 	MentionSageID  *int
+	// GuestIP 是网关注入的出口地址，只有游客请求需要。
+	GuestIP netip.Addr
 }
 
 // StartRound 校验并驱动一轮私聊应答。
@@ -23,11 +26,12 @@ type StartRound struct {
 	sages      SageDirectory
 	generator  Generator
 	clock      Clock
+	quota      RoundQuota
 }
 
 // NewStartRound 装配开轮用例。
-func NewStartRound(repository Repository, sages SageDirectory, generator Generator, clock Clock) *StartRound {
-	return &StartRound{repository: repository, sages: sages, generator: generator, clock: clock}
+func NewStartRound(repository Repository, sages SageDirectory, generator Generator, clock Clock, quota RoundQuota) *StartRound {
+	return &StartRound{repository: repository, sages: sages, generator: generator, clock: clock, quota: quota}
 }
 
 // Execute 落库本轮与两条消息，把上游分片转成事件；流开始后的失败以事件收尾。
@@ -70,6 +74,9 @@ func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink E
 		return err
 	} else if generating {
 		return ErrRoundInProgress
+	}
+	if err := uc.quota.Consume(ctx, item, input.GuestIP); err != nil {
+		return err
 	}
 
 	now := uc.clock.Now()

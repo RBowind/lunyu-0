@@ -48,6 +48,7 @@ export type ConversationErrorCode =
   | 'message-not-found'
   | 'invalid-input'
   | 'unauthenticated'
+  | 'guest-exhausted'
   | 'unavailable'
   | 'invalid-response'
   | 'aborted';

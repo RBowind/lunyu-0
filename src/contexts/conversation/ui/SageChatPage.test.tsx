@@ -1,5 +1,5 @@
 /* eslint-disable testing-library/no-node-access -- 流式正文按帧采样，没有稳定的可访问查询。 */
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,6 +55,7 @@ type FakePortOptions = {
   readonly onOpen?: (sageId: number) => void;
   readonly onList?: (query?: MessagePageQuery) => void;
   readonly openError?: ConversationError;
+  readonly roundError?: ConversationError;
 };
 
 function createFakePort(options: FakePortOptions): ConversationPort {
@@ -71,6 +72,7 @@ function createFakePort(options: FakePortOptions): ConversationPort {
     },
     async *startRound(arguments_: StartRoundArguments): AsyncIterable<StreamEvent> {
       options.onRound?.(arguments_);
+      if (options.roundError !== undefined) throw options.roundError;
       for (const event of options.events ?? []) {
         await delay(options.delayMs ?? 0);
         if (arguments_.signal.aborted) return;
@@ -645,5 +647,42 @@ describe('私聊页', () => {
     expect(screen.getByRole('button', { name: '重试' })).toBeVisible();
     expect(screen.getByRole('button', { name: '就这样吧' })).toBeVisible();
     expect(document.querySelector('.ly-turn__body')?.textContent ?? '').toBe('你问');
+  });
+});
+
+describe('游客次数用尽', () => {
+  it('弹单键窗，不把错误写进对话流，输入位仍可用', async () => {
+    renderChat({
+      messages: () => emptyPage(),
+      roundError: new ConversationError('guest-exhausted', '免费体验用完了'),
+    });
+
+    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '第四问');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('免费体验用完了')).toBeVisible();
+    const actions = within(dialog).getAllByRole('button');
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toHaveAccessibleName('去登录');
+    expect(screen.queryByText('这一轮没接住，已写的内容都留着。')).not.toBeInTheDocument();
+    expect(screen.queryByText('第四问')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '发送' })).toBeEnabled();
+  });
+
+  it('点去登录收起弹窗，输入位保持可用', async () => {
+    renderChat({
+      messages: () => emptyPage(),
+      roundError: new ConversationError('guest-exhausted', '免费体验用完了'),
+    });
+
+    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '第四问');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+    const dialog = await screen.findByRole('dialog');
+
+    await userEvent.click(within(dialog).getByRole('button', { name: '去登录' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '发送' })).toBeEnabled();
   });
 });
