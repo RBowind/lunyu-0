@@ -8,7 +8,7 @@
 
 | 层 | 文件 | 框架 | 对接的东西 | 命令 |
 |---|---|---|---|---|
-| 集成 | `internal/integration/api_test.go`（42 个用例） | Ginkgo v2 + Gomega | 真实 PostgreSQL、真实路由、假模型 | `go test ./internal/integration/` |
+| 集成 | `internal/integration/api_test.go`（42 个用例） | Ginkgo v2 + Gomega | 容器里的真实 PostgreSQL、真实路由、假模型 | `go test ./internal/integration/` |
 | 组件集成 | `src/contexts/**/ui/*.test.tsx`（新增 11 个用例） | Vitest + Testing Library + MSW | 页面渲染与交互 | `pnpm test` |
 | 端到端 | `e2e/chat.spec.ts`（新增 1 个用例） | Playwright | 真实 lunyu-api、真实 PostgreSQL、Chromium | `pnpm e2e` |
 
@@ -77,6 +77,8 @@
 | 24 | PRD 附录 B | 群聊游客次数用尽没有「免费体验用完了」的单键窗 |
 | 25 | PRD 附录 B S01.4 | 首页错误态的「先聊上次的」没有动作 |
 
+这 8 条已转人工验收并逐条动手修；修完后把对应的集成用例与页面级用例再跑一遍即可对照。
+
 ## 5 仍然空白
 
 | 项 | 原因 |
@@ -86,3 +88,21 @@
 | 客户端呈现四条（对比度、焦点环、热区、断点版式） | 没有自动化用例 |
 | `design/baseline` 里 S02.x、S03.x 的 12 张基准图 | 仍无用例比对，只比了 S01.x |
 | 群聊「某位首字未出不计费」 | 假模型只有全局开关，没有按座位控制首字的旋钮，端到端验不了；服务端侧由集成测试的「首字前失败」用例覆盖同类路径 |
+
+## 6 测试库
+
+PostgreSQL 跑在容器里（`compose.yaml`、`docker/`），端口、角色与库名跟原先的本机装法一致，
+现有连接串不用改。
+
+| 库 | 谁用 | 怎么来 |
+|---|---|---|
+| `lunyu_test` | Go 集成测试 | 容器启动时建好；集成测试在里面建 `lunyu_integration` schema，跑仓库的迁移与种子 |
+| `lunyu_e2e` | 端到端 | `docker/postgres/init/10-create-lunyu-e2e.sql` 建；端到端起真服务时用 `LUNYU_AUTO_MIGRATE=true` 迁移 |
+| `lunyu_dev` | 手工验证 | 同上；端到端不许写这个库 |
+
+| 变量 | 默认 |
+|---|---|
+| `TEST_DATABASE_URL` | `postgres://born@127.0.0.1:5432/lunyu_test?sslmode=disable` |
+| `LUNYU_E2E_DATABASE_URL` | `postgres://born@127.0.0.1:5432/lunyu_e2e?sslmode=disable` |
+
+起停：`docker compose up -d` / `docker compose down`。细节见 `docker/README.md`。
