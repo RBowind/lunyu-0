@@ -1,5 +1,4 @@
-import type { Balance } from '../domain/balance';
+import type { ViewerReader } from './viewer';
 
-export type BalanceReader = {
-  read(): Balance;
-};
+// AppProviders 仍按旧名装配；议题 14 接入 GET /api/v1/me 后统一改用 ViewerReader。
+export type BalanceReader = ViewerReader;
