@@ -13,6 +13,8 @@ test('首页主态用真实目录渲染，进私聊再回首页只请求一次�
   await expect(
     page.getByRole('heading', { level: 1, name: '把最伟大的头脑请到同一张桌前' }),
   ).toBeVisible();
+  // 新访客先是游客态，登录后原地取到账号余额，仍是同一页。
+  await page.getByRole('button', { name: '登录' }).click();
   await expect(page.getByText('10,000')).toBeVisible();
   await expect(page.getByText('阵容 5 位')).toBeVisible();
   await expect(page.getByRole('button', { name: '全部 43 位' })).toBeVisible();

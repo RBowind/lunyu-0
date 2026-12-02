@@ -9,10 +9,17 @@ const testDir = path.dirname(fileURLToPath(import.meta.url));
 const artifactsDir = path.join(testDir, 'artifacts');
 const baselinePath = path.join(testDir, '..', 'design', 'baseline', 's01-1-home-default.png');
 
+// 新访客默认是游客态；S01.1 主态要先登录，登录后原地刷新，不跳页。
+async function signIn(page: Page) {
+  await page.getByRole('button', { name: '登录' }).click();
+  await expect(page.locator('.ly-balance')).toHaveText('10,000鱼元');
+}
+
 async function waitForHomeAndPortraits(page: Page) {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(page.locator('.ly-sage')).toHaveCount(12);
+  await signIn(page);
   await page.evaluate(async () => {
     await document.fonts.ready;
   });
