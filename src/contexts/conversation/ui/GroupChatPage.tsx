@@ -360,20 +360,19 @@ export function GroupChatPage() {
             // 余额不足停下时没轮到或没写出来的座位不留空行。
             .filter((message) => message.role === 'user' || message.content !== '')
             .map((message) => {
-            if (message.role === 'user') {
-              return <MineTurn key={message.id} content={message.content} />;
-            }
-            const seat =
-              seats?.find((item) => item.sageId === message.sageId)?.seat ?? 0;
-            return (
-              <GroupTurnView
-                key={message.id}
-                sage={message.sageId === null ? undefined : sageByID.get(message.sageId)}
-                seat={seat}
-                content={message.content}
-                status={message.status}
-              />
-            );
+              if (message.role === 'user') {
+                return <MineTurn key={message.id} content={message.content} />;
+              }
+              const seat = seats?.find((item) => item.sageId === message.sageId)?.seat ?? 0;
+              return (
+                <GroupTurnView
+                  key={message.id}
+                  sage={message.sageId === null ? undefined : sageByID.get(message.sageId)}
+                  seat={seat}
+                  content={message.content}
+                  status={message.status}
+                />
+              );
             })}
           {streaming
             ? state.turns.map((turn: GroupTurn) => (
@@ -394,57 +393,58 @@ export function GroupChatPage() {
   const canCompose =
     failure === null && !matching && seats !== null && seats.length > 0;
 
+  // 余额不足一条时输入位转虚线，主行动变补额；补额抽屉归议题 16。
+  const composer = quotaInsufficient ? (
+    <QuotaComposer />
+  ) : (
+    <div className="ly-composer">
+      <div className="ly-composer__row">
+        <textarea
+          className="ly-composer__field"
+          id="ly-input"
+          rows={1}
+          maxLength={MAX_INPUT}
+          placeholder={COMPOSER_PLACEHOLDER}
+          aria-label="发送"
+          value={draft}
+          onChange={(event) => {
+            setHint(null);
+            setDraft(event.target.value);
+          }}
+        />
+        {streaming ? (
+          <button
+            className="ly-iconbtn ly-iconbtn--stop"
+            type="button"
+            aria-label="停止"
+            onClick={stop}
+          >
+            <StopIcon />
+          </button>
+        ) : (
+          <button
+            className="ly-iconbtn ly-iconbtn--send"
+            type="button"
+            aria-label="发送"
+            onClick={submit}
+          >
+            <SendIcon />
+          </button>
+        )}
+      </div>
+      {hint === null ? null : (
+        <p className="ly-composer__hint" role="alert">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+
   return (
     <div className="app">
       <ConversationAppBar title="圆桌" />
       {body}
-      {canCompose ? (
-        quotaInsufficient ? (
-          <QuotaComposer />
-        ) : (
-        <div className="ly-composer">
-          <div className="ly-composer__row">
-            <textarea
-              className="ly-composer__field"
-              id="ly-input"
-              rows={1}
-              maxLength={MAX_INPUT}
-              placeholder={COMPOSER_PLACEHOLDER}
-              aria-label="发送"
-              value={draft}
-              onChange={(event) => {
-                setHint(null);
-                setDraft(event.target.value);
-              }}
-            />
-            {streaming ? (
-              <button
-                className="ly-iconbtn ly-iconbtn--stop"
-                type="button"
-                aria-label="停止"
-                onClick={stop}
-              >
-                <StopIcon />
-              </button>
-            ) : (
-              <button
-                className="ly-iconbtn ly-iconbtn--send"
-                type="button"
-                aria-label="发送"
-                onClick={submit}
-              >
-                <SendIcon />
-              </button>
-            )}
-          </div>
-          {hint === null ? null : (
-            <p className="ly-composer__hint" role="alert">
-              {hint}
-            </p>
-          )}
-        </div>
-        )
-      ) : null}
+      {canCompose ? composer : null}
       {quotaExhausted ? (
         <QuotaDialog
           kind="group"

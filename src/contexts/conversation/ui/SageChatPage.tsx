@@ -500,7 +500,7 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
                   status={message.status}
                 />
               );
-              })}
+            })}
             {active ? (
               <>
                 <MineTurn content={state.userText} />
@@ -529,57 +529,60 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
     );
   }
 
+  // 余额不足一条时输入位转虚线，主行动变补额；补额抽屉归议题 16。
+  const composer = quotaInsufficient ? (
+    <QuotaComposer />
+  ) : (
+    <div className="ly-composer">
+      <div className="ly-composer__row">
+        <textarea
+          className="ly-composer__field"
+          id="ly-input"
+          rows={1}
+          maxLength={1000}
+          placeholder={PLACEHOLDER}
+          aria-label="发送"
+          value={draft}
+          onChange={(event) => {
+            setHint(null);
+            setDraft(event.target.value);
+          }}
+        />
+        {streaming ? (
+          <button
+            className="ly-iconbtn ly-iconbtn--stop"
+            type="button"
+            aria-label="停止"
+            onClick={stop}
+          >
+            <StopIcon />
+          </button>
+        ) : (
+          <button
+            className="ly-iconbtn ly-iconbtn--send"
+            type="button"
+            aria-label="发送"
+            onClick={() => {
+              submit();
+            }}
+          >
+            <SendIcon />
+          </button>
+        )}
+      </div>
+      {hint === null ? null : (
+        <p className="ly-composer__hint" role="alert">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+
   return (
     <div className="app">
       <ChatAppBar title={sage?.name ?? '私聊'} />
       {body}
-      {notFound || offline || directory.isError || conversation.isError ? null : quotaInsufficient ? (
-        <QuotaComposer />
-      ) : (
-        <div className="ly-composer">
-          <div className="ly-composer__row">
-            <textarea
-              className="ly-composer__field"
-              id="ly-input"
-              rows={1}
-              maxLength={1000}
-              placeholder={PLACEHOLDER}
-              aria-label="发送"
-              value={draft}
-              onChange={(event) => {
-                setHint(null);
-                setDraft(event.target.value);
-              }}
-            />
-            {streaming ? (
-              <button
-                className="ly-iconbtn ly-iconbtn--stop"
-                type="button"
-                aria-label="停止"
-                onClick={stop}
-              >
-                <StopIcon />
-              </button>
-            ) : (
-              <button
-                className="ly-iconbtn ly-iconbtn--send"
-                type="button"
-                aria-label="发送"
-                onClick={() => {
-                  submit();
-                }}
-              >
-                <SendIcon />
-              </button>
-            )}
-          </div>
-          {hint === null ? null : (
-            <p className="ly-composer__hint" role="alert">
-              {hint}
-            </p>
-          )}
-        </div>
-      )}
+      {notFound || offline || directory.isError || conversation.isError ? null : composer}
       {guestExhausted ? <GuestExhaustedDialog onLogin={login} /> : null}
       {quotaExhausted ? (
         <QuotaDialog
