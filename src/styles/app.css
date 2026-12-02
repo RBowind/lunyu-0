@@ -37,4 +37,15 @@
     color: inherit;
     text-decoration: none;
   }
+
+  /* 加载态标题与骨架姓名行沿用设计源的内联值，未收口进令牌。 */
+  .ly-section__label {
+    margin: 0 0 var(--space-3);
+    font-size: var(--text-caption);
+    color: var(--color-ink-muted);
+  }
+
+  .ly-skeleton--name {
+    width: 56px;
+  }
 }

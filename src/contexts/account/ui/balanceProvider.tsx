@@ -1,21 +1,22 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import type { BalanceReader } from '../app/balance';
-import type { Balance } from '../domain/balance';
+import type { ViewerReader } from '../app/viewer';
+import type { Viewer } from '../domain/viewer';
 
-const BalanceContext = createContext<BalanceReader | null>(null);
+const ViewerContext = createContext<ViewerReader | null>(null);
 
+// AppProviders 仍按 BalanceProvider 装配；议题 14 接入 GET /api/v1/me 后改名 ViewerProvider。
 export function BalanceProvider({
   reader,
   children,
 }: {
-  reader: BalanceReader;
+  reader: ViewerReader;
   children: ReactNode;
 }) {
-  return <BalanceContext.Provider value={reader}>{children}</BalanceContext.Provider>;
+  return <ViewerContext.Provider value={reader}>{children}</ViewerContext.Provider>;
 }
 
-export function useBalance(): Balance {
-  const reader = useContext(BalanceContext);
-  if (reader === null) throw new Error('useBalance 必须在 BalanceProvider 内使用');
+export function useViewer(): Viewer {
+  const reader = useContext(ViewerContext);
+  if (reader === null) throw new Error('useViewer 必须在 BalanceProvider 内使用');
   return reader.read();
 }

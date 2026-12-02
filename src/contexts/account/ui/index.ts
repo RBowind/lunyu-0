@@ -1,2 +1,2 @@
 export { BalanceBadge } from './BalanceBadge';
-export { BalanceProvider, useBalance } from './balanceProvider';
+export { BalanceProvider, useViewer } from './balanceProvider';
