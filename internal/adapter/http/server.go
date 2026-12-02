@@ -31,10 +31,11 @@ type ConversationUseCases struct {
 	Continue *conversationapp.ContinueRound
 }
 
-// AccountUseCases 是账号上下文在 HTTP 层的两个入口。
+// AccountUseCases 是账号上下文在 HTTP 层的入口。
 type AccountUseCases struct {
 	Ensure   *accountapp.EnsureAccount
 	Complete *accountapp.CompleteProfile
+	Claim    *accountapp.ClaimGuest
 }
 
 // Server 持有路由、用例与日志。
@@ -92,6 +93,9 @@ func (s *Server) Handler() http.Handler {
 	if s.accounts != nil {
 		mux.HandleFunc("GET /api/v1/me", s.currentUser)
 		mux.HandleFunc("POST /api/v1/me/profile", s.saveProfile)
+		if s.accounts.Claim != nil {
+			mux.HandleFunc("POST /api/v1/me/claim-guest", s.claimGuest)
+		}
 	}
 	mux.HandleFunc("GET /livez", s.liveness)
 	mux.HandleFunc("GET /readyz", s.readiness)

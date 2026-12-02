@@ -1,6 +1,8 @@
 import type { ConversationSummary, Message, MessagePage } from '../domain/message';
 import type { StreamEvent } from '../domain/streamEvent';
 
+export const conversationQueryRootKey = ['conversation'] as const;
+
 export const conversationQueryKey = (sageId: number) => ['conversation', 'single', sageId] as const;
 
 export const messagesQueryKey = (conversationId: string) =>

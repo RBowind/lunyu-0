@@ -33,6 +33,14 @@ type profileResponse struct {
 	ProfileCompleted bool `json:"profileCompleted"`
 }
 
+type claimGuestRequest struct {
+	GuestID string `json:"guestId"`
+}
+
+type claimGuestResponse struct {
+	Claimed int `json:"claimed"`
+}
+
 // currentUser 返回当前凭证下的登录状态、余额、游客剩余次数与资料是否填完。
 func (s *Server) currentUser(w http.ResponseWriter, r *http.Request) {
 	owner, err := ownerFromRequest(r)
@@ -98,6 +106,33 @@ func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, profileResponse{ProfileCompleted: true})
 }
 
+// claimGuest 把登录前游客设备名下的会话改挂到当前账号，返回改挂条数。
+func (s *Server) claimGuest(w http.ResponseWriter, r *http.Request) {
+	owner, err := ownerFromRequest(r)
+	if err != nil {
+		s.writeConversationError(w, r, err)
+		return
+	}
+	if owner.Type != conversation.OwnerAccount {
+		s.writeConversationError(w, r, errUnauthenticated)
+		return
+	}
+
+	var body claimGuestRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		s.writeAccountError(w, r, accountapp.ErrInvalidGuestID)
+		return
+	}
+	claimed, err := s.accounts.Claim.Execute(r.Context(), accountapp.ClaimGuestInput{
+		AccountRef: owner.Key, GuestID: body.GuestID,
+	})
+	if err != nil {
+		s.writeAccountError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, claimGuestResponse{Claimed: claimed})
+}
+
 func (s *Server) writeAccountError(w http.ResponseWriter, r *http.Request, err error) {
 	status := http.StatusInternalServerError
 	body := errorResponse{Code: "INTERNAL_ERROR", Message: "服务暂时不可用，请稍后重试"}
@@ -105,6 +140,9 @@ func (s *Server) writeAccountError(w http.ResponseWriter, r *http.Request, err e
 	case errors.Is(err, errUnauthenticated), errors.Is(err, accountapp.ErrInvalidAccountRef):
 		status = http.StatusUnauthorized
 		body = errorResponse{Code: "UNAUTHENTICATED", Message: "请先登录或带上游客标识"}
+	case errors.Is(err, accountapp.ErrInvalidGuestID):
+		status = http.StatusBadRequest
+		body = errorResponse{Code: "INVALID_INPUT", Message: "请求缺少必要字段"}
 	case errors.Is(err, account.ErrNickEmpty),
 		errors.Is(err, account.ErrNickTooLong),
 		errors.Is(err, account.ErrAvatarMarkInvalid):

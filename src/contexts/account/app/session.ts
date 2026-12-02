@@ -5,5 +5,7 @@ export type Credentials =
 
 export type SessionStore = {
   read(): Credentials;
+  // 登录后仍要能取到登录前的游客标识，用来把游客会话认领过来。
+  readGuestId(): string;
   signIn(accountRef: string): void;
 };

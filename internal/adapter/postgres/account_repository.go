@@ -82,6 +82,30 @@ func (r *AccountRepository) UpdateProfile(ctx context.Context, accountID, nick, 
 	return nil
 }
 
+// ClaimGuestConversations 在一条事务里把游客名下的会话改挂到账号。
+// 语句只匹配 owner_type 为 guest 的行，已改挂的会话不会再被选中，因此重复认领改挂零条。
+func (r *AccountRepository) ClaimGuestConversations(ctx context.Context, guestKey, accountKey string) (int, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("begin claim guest conversations: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	tag, err := tx.Exec(ctx,
+		"update conversations set owner_type = 'account', owner_key = $2 "+
+			"where owner_type = 'guest' and owner_key = $1",
+		guestKey, accountKey,
+	)
+	if err != nil {
+		return 0, fmt.Errorf("claim guest conversations: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("commit claim guest conversations: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
 // ProfileCompleted 报告该账号标识的资料是否已补齐；账号还没开户时按未完成处理。
 func (r *AccountRepository) ProfileCompleted(ctx context.Context, accountRef string) (bool, error) {
 	var completed bool

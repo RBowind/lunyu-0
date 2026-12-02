@@ -34,3 +34,8 @@ export class AccountError extends Error {
 export type LoginPort = {
   signIn(): Promise<void>;
 };
+
+// 登录后把登录前游客标识名下的会话改挂到账号，返回改挂条数。
+export type GuestClaimPort = {
+  claim(guestId: string, signal: AbortSignal): Promise<number>;
+};

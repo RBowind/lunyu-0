@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import type { LoginPort, MePort } from '../contexts/account/app/me';
+import type { GuestClaimPort, LoginPort, MePort } from '../contexts/account/app/me';
 import type { Viewer } from '../contexts/account/domain/viewer';
 import { AccountProvider } from '../contexts/account/ui';
 import type { TestDirectoryFixture } from '../contexts/catalog/adapters/fixture/sageDirectoryFixture';
@@ -21,6 +21,8 @@ export type RenderAppOptions = {
   readonly viewer?: Viewer;
   readonly mePort?: MePort;
   readonly loginPort?: LoginPort;
+  readonly claimPort?: GuestClaimPort;
+  readonly guestId?: () => string;
   readonly directoryFixture?: TestDirectoryFixture;
 };
 
@@ -52,12 +54,18 @@ export function renderApp(
       accountRef: 'test-account',
     });
   const mePort = settings.mePort ?? createStaticMePort(viewer);
+  const claimPort = settings.claimPort ?? { claim: () => Promise.resolve(0) };
 
   const view = render(
     <QueryClientProvider client={queryClient}>
       <SageDirectoryProvider port={directoryPort} testFixture={directoryFixture}>
         <ConversationProvider port={conversationPort}>
-          <AccountProvider me={mePort} login={loginPort ?? { signIn: () => Promise.resolve() }}>
+          <AccountProvider
+            me={mePort}
+            login={loginPort ?? { signIn: () => Promise.resolve() }}
+            claim={claimPort}
+            guestId={settings.guestId ?? (() => 'guest-test')}
+          >
             <MemoryRouter initialEntries={[...initialEntries]}>
               <AppRoutes />
             </MemoryRouter>
