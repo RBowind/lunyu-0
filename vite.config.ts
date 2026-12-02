@@ -1,9 +1,12 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
+// 并行工作树各用一份接口端口；预览与开发都以同一个环境变量为准。
+const apiPort = process.env.LUNYU_E2E_API_PORT ?? '18080';
+
 const apiProxy = {
   '/api': {
-    target: 'http://127.0.0.1:18080',
+    target: `http://127.0.0.1:${apiPort}`,
     changeOrigin: false,
   },
 };
