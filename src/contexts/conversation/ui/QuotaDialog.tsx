@@ -3,12 +3,14 @@ const SINGLE_TEXT = '这一轮已经停下，上面写出来的内容不会丢�
 const GROUP_TEXT = '这轮到此为止，上面两位说过的话都留着。补额后可以开新的圆桌，或把这局接着开完。';
 const COMPOSER_NOTE = '鱼元用完了，补额后可以继续';
 
-// 补额抽屉归议题 16，这里只留入口：两个行动都先收起说明。
+// 「去补额」打开补额抽屉，「我知道了」只收起说明。
 export function QuotaDialog({
   kind,
+  onTopUp,
   onClose,
 }: {
   readonly kind: 'single' | 'group';
+  readonly onTopUp: () => void;
   readonly onClose: () => void;
 }) {
   return (
@@ -20,7 +22,7 @@ export function QuotaDialog({
         </h2>
         <p className="ly-modal__text">{kind === 'single' ? SINGLE_TEXT : GROUP_TEXT}</p>
         <div className="ly-modal__actions">
-          <button className="ly-btn ly-btn--primary" type="button" onClick={onClose}>
+          <button className="ly-btn ly-btn--primary" type="button" onClick={onTopUp}>
             去补额
           </button>
           <button className="ly-btn ly-btn--quiet" type="button" onClick={onClose}>
@@ -32,7 +34,7 @@ export function QuotaDialog({
   );
 }
 
-// 鱼元不足一条：输入位转虚线，主行动变补额。点补额同样只留入口，抽屉归议题 16。
+// 鱼元不足一条：输入位转虚线，主行动变补额。
 export function QuotaComposer({ onTopUp }: { readonly onTopUp?: () => void }) {
   return (
     <div className="ly-composer is-dashed">

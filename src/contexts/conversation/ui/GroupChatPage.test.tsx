@@ -5,6 +5,7 @@ import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDirectoryPayload } from '../../../test/fixtures/catalog';
 import type { MePort } from '../../account/app/me';
+import type { TopUpPort } from '../../wallet/app/topup';
 import { createStaticMePort } from '../../../test/mePort';
 import { renderApp } from '../../../test/renderApp';
 import { server } from '../../../test/server';
@@ -67,6 +68,7 @@ type FakeOptions = {
   readonly onRound?: (arguments_: StartRoundArguments) => void;
   readonly onEmit?: (event: StreamEvent) => void;
   readonly mePort?: MePort;
+  readonly topUpPort?: TopUpPort;
 };
 
 function createFakePort(options: FakeOptions): { port: ConversationPort; rounds: () => number } {
@@ -166,14 +168,20 @@ function createControlledPort(options: {
 
 function renderGroup(options: FakeOptions) {
   const fake = createFakePort(options);
-  const appOptions = options.mePort === undefined ? {} : { mePort: options.mePort };
+  const appOptions = {
+    ...(options.mePort === undefined ? {} : { mePort: options.mePort }),
+    ...(options.topUpPort === undefined ? {} : { topUpPort: options.topUpPort }),
+  };
   renderApp(['/group/new'], { conversationPort: fake.port, ...appOptions });
   return fake;
 }
 
 function renderExistingGroup(options: FakeOptions) {
   const fake = createFakePort(options);
-  const appOptions = options.mePort === undefined ? {} : { mePort: options.mePort };
+  const appOptions = {
+    ...(options.mePort === undefined ? {} : { mePort: options.mePort }),
+    ...(options.topUpPort === undefined ? {} : { topUpPort: options.topUpPort }),
+  };
   renderApp(['/group/group-three'], { conversationPort: fake.port, ...appOptions });
   return fake;
 }
@@ -469,6 +477,45 @@ describe('鱼元的圆桌', () => {
     expect(screen.getByRole('button', { name: '补额' })).toBeVisible();
     expect(screen.queryByRole('textbox', { name: '追问，或 @ 一位智者' })).not.toBeInTheDocument();
     expect(rounds()).toBe(0);
+  });
+
+  it('点「补额」打开抽屉，兑换成功后余额立即更新', async () => {
+    const mePort = createStaticMePort({
+      authed: true,
+      balanceFish: 20,
+      guestRemaining: null,
+      profileCompleted: true,
+    });
+    const topUpPort: TopUpPort = {
+      redeem() {
+        mePort.setViewer({
+          authed: true,
+          balanceFish: 59_960,
+          guestRemaining: null,
+          profileCompleted: true,
+        });
+        return Promise.resolve({ amountFish: 50_000, balanceFish: 59_960, kind: 'invite' });
+      },
+    };
+    renderExistingGroup({
+      conversationId: 'group-three',
+      messages: answered,
+      mePort,
+      topUpPort,
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: '补额' }));
+
+    const drawer = await screen.findByRole('dialog');
+    await userEvent.type(within(drawer).getByRole('textbox', { name: '兑换码' }), 'invite-1');
+    await userEvent.click(within(drawer).getByRole('button', { name: '兑换' }));
+
+    await userEvent.click(await screen.findByRole('button', { name: '完成' }));
+
+    await waitFor(() => expect(screen.getByText('59,960')).toBeVisible());
+    expect(
+      screen.queryByRole('button', { name: /鱼元用完了，补额后可以继续/ }),
+    ).not.toBeInTheDocument();
   });
 
   it('某位首字时余额不足：弹说明浮层，余下座位不再生成', async () => {

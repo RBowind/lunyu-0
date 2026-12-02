@@ -11,6 +11,7 @@ import (
 	accountapp "lunyu/internal/app/account"
 	app "lunyu/internal/app/catalog"
 	conversationapp "lunyu/internal/app/conversation"
+	walletapp "lunyu/internal/app/wallet"
 )
 
 // DirectoryLister 是取目录用例在 HTTP 层的消费方接口。
@@ -38,6 +39,12 @@ type AccountUseCases struct {
 	Claim    *accountapp.ClaimGuest
 }
 
+// CodeUseCases 是补额码兑换在 HTTP 层的入口。
+type CodeUseCases struct {
+	Redeem  *walletapp.RedeemCode
+	Limiter *RedeemLimiter
+}
+
 // Server 持有路由、用例与日志。
 type Server struct {
 	lister        DirectoryLister
@@ -45,6 +52,8 @@ type Server struct {
 	conversations *ConversationUseCases
 	accounts      *AccountUseCases
 	guestQuota    GuestQuota
+	codes         *CodeUseCases
+	redeemLimiter *RedeemLimiter
 	logger        *slog.Logger
 }
 
@@ -70,11 +79,17 @@ func NewServerWithAccounts(
 	conversations ConversationUseCases,
 	accounts AccountUseCases,
 	quota GuestQuota,
+	codes CodeUseCases,
 	logger *slog.Logger,
 ) *Server {
+	limiter := codes.Limiter
+	if limiter == nil {
+		limiter = NewRedeemLimiter(defaultRedeemPerAccount, defaultRedeemPerIP, redeemWindow, nil)
+	}
 	return &Server{
 		lister: lister, ready: ready, conversations: &conversations,
-		accounts: &accounts, guestQuota: quota, logger: logger,
+		accounts: &accounts, guestQuota: quota, codes: &codes, redeemLimiter: limiter,
+		logger: logger,
 	}
 }
 
@@ -96,6 +111,9 @@ func (s *Server) Handler() http.Handler {
 		if s.accounts.Claim != nil {
 			mux.HandleFunc("POST /api/v1/me/claim-guest", s.claimGuest)
 		}
+	}
+	if s.codes != nil && s.codes.Redeem != nil {
+		mux.HandleFunc("POST /api/v1/codes/redeem", s.redeemCode)
 	}
 	mux.HandleFunc("GET /livez", s.liveness)
 	mux.HandleFunc("GET /readyz", s.readiness)
