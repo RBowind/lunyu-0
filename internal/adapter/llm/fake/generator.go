@@ -20,7 +20,9 @@ type Config struct {
 	FirstTokenDelay time.Duration
 	CutAfterChars   int
 	Empty           bool
-	MatchEmpty      bool
+	// EmptySeats 按座位号返回空流，用来脚本化群聊里某一位没出首字的分支。
+	EmptySeats []int
+	MatchEmpty bool
 }
 
 // Generator 按固定节奏逐片送出正文。
@@ -43,7 +45,7 @@ func (g *Generator) Generate(ctx context.Context, request app.GenerateRequest) (
 		if !wait(ctx, g.config.FirstTokenDelay) {
 			return
 		}
-		if g.config.Empty {
+		if g.config.Empty || hasSeat(g.config.EmptySeats, request.Seat) {
 			return
 		}
 
@@ -92,6 +94,19 @@ func (g *Generator) MatchSeats(ctx context.Context, request app.MatchRequest) ([
 		ids = append(ids, request.Candidates[(start+index)%len(request.Candidates)].ID)
 	}
 	return ids, nil
+}
+
+// hasSeat 报告座位号是否在脚本里；座位号为 0 表示调用方没有带座位，不命中。
+func hasSeat(seats []int, seat int) bool {
+	if seat == 0 {
+		return false
+	}
+	for _, item := range seats {
+		if item == seat {
+			return true
+		}
+	}
+	return false
 }
 
 func wait(ctx context.Context, delay time.Duration) bool {

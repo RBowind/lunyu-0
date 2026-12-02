@@ -50,8 +50,14 @@ func (r *GuestQuotaRepository) Remaining(
 	return usage.Remaining(now), nil
 }
 
-// Consume 先锁住设备与出口两行再判定，两侧都还有剩余时各加 1。
-// 任一侧用尽时返回 ErrGuestExhausted，事务回滚，一轮也不建。
+// Claim 把设备与出口换一次扣减凭据；判定与扣减由 consumeGuestQuota 在建轮事务里完成。
+func (r *GuestQuotaRepository) Claim(
+	_ context.Context, deviceID string, ip netip.Addr, now time.Time,
+) (*app.GuestQuotaClaim, error) {
+	return &app.GuestQuotaClaim{DeviceID: deviceID, IP: ip, At: now}, nil
+}
+
+// Consume 单独扣一次游客次数，语义与建轮事务里的扣减一致；没有扣减凭据时直接放行。
 func (r *GuestQuotaRepository) Consume(ctx context.Context, deviceID string, ip netip.Addr, now time.Time) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -59,6 +65,28 @@ func (r *GuestQuotaRepository) Consume(ctx context.Context, deviceID string, ip 
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
+	if err := consumeGuestQuota(ctx, tx, &app.GuestQuotaClaim{DeviceID: deviceID, IP: ip, At: now}); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit guest quota: %w", err)
+	}
+	return nil
+}
+
+// consumeGuestQuota 在调用方的事务里先锁住设备与出口两行再判定，两侧都还有剩余时各加 1。
+// 任一侧用尽时返回 ErrGuestExhausted，调用方回滚整条事务，一轮也不建。
+// claim 为空表示账号请求，不消耗游客次数。
+func consumeGuestQuota(ctx context.Context, tx pgx.Tx, claim *app.GuestQuotaClaim) error {
+	if claim == nil {
+		return nil
+	}
+	if claim.DeviceID == "" || !claim.IP.IsValid() {
+		return app.ErrInvalidInput
+	}
+	deviceID := claim.DeviceID
+	ip := claim.IP
+	now := claim.At
 	ipText := ip.String()
 	if _, err := tx.Exec(ctx,
 		"insert into guest_devices (device_id, first_seen_at, last_seen_at) values ($1, $2, $2) "+
@@ -106,10 +134,6 @@ func (r *GuestQuotaRepository) Consume(ctx context.Context, deviceID string, ip 
 		ipText, next.IPUsed, next.IPWindowStart,
 	); err != nil {
 		return fmt.Errorf("consume guest ip usage: %w", err)
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit guest quota: %w", err)
 	}
 	return nil
 }

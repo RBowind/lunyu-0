@@ -2,11 +2,24 @@ package conversation
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"time"
 
 	"lunyu/internal/domain/conversation"
 )
+
+// roundHeartbeatInterval 是生成期间刷新 rounds.updated_at 的默认间隔，残留判定靠它区分在途与残留。
+const roundHeartbeatInterval = 10 * time.Second
+
+// StreamConfig 是一轮流式生成的运行参数：日志、超时与心跳间隔。
+// 超时或心跳间隔为零时按关闭处理（心跳为零时取默认间隔），测试据此关掉计时器。
+type StreamConfig struct {
+	Logger            *slog.Logger
+	FirstTokenTimeout time.Duration
+	TotalTimeout      time.Duration
+	HeartbeatInterval time.Duration
+}
 
 // seatStream 按座位顺序逐位推进一轮的生成；开轮与续轮共用同一套定稿与暂停规则。
 type seatStream struct {
@@ -14,10 +27,11 @@ type seatStream struct {
 	billing    Billing
 	generator  Generator
 	clock      Clock
+	config     StreamConfig
 }
 
-func newSeatStream(repository Repository, billing Billing, generator Generator, clock Clock) *seatStream {
-	return &seatStream{repository: repository, billing: billing, generator: generator, clock: clock}
+func newSeatStream(repository Repository, billing Billing, generator Generator, clock Clock, config StreamConfig) *seatStream {
+	return &seatStream{repository: repository, billing: billing, generator: generator, clock: clock, config: config}
 }
 
 // billingState 记录本轮按条计费的进度；游客没有这一份。
@@ -44,13 +58,14 @@ func resumeBillingState(owner conversation.Owner, roundID string, charged int) *
 	return state
 }
 
-// settleBalance 下发轮末余额；游客或读不出来时留空，客户端按未知处理。
+// settleBalance 下发轮末余额；游客留空。读失败时留空但记一条 warn，带账号标识，不静默吞掉。
 func (s *seatStream) settleBalance(ctx context.Context, billing *billingState) *int64 {
 	if billing == nil {
 		return nil
 	}
 	balance, err := s.billing.Balance(ctx, billing.accountRef)
 	if err != nil {
+		s.warn(ctx, "read balance at round end failed", billing.accountRef, err)
 		return nil
 	}
 	return &balance
@@ -70,6 +85,9 @@ func (s *seatStream) run(
 	billing *billingState,
 	sink EventSink,
 ) error {
+	stopHeartbeat := s.startHeartbeat(ctx, round.ID)
+	defer stopHeartbeat()
+
 	// 前面各席说完就把正文攒进来，后一席接着讲。
 	for index, item := range seats {
 		reply := replies[index]
@@ -119,9 +137,17 @@ func (s *seatStream) streamSeat(
 	upstreamCtx, cancelUpstream := context.WithCancel(ctx)
 	defer cancelUpstream()
 
+	firstTokenTimer, firstTokenC := newTimeout(s.config.FirstTokenTimeout)
+	defer stopTimeout(firstTokenTimer)
+	totalTimer, totalC := newTimeout(s.config.TotalTimeout)
+	defer stopTimeout(totalTimer)
+
 	stream, err := s.generator.Generate(
 		upstreamCtx,
-		GenerateRequest{Sage: sage, Input: userInput, Earlier: earlier, Context: roundContext},
+		GenerateRequest{
+			Sage: sage, Input: userInput, Earlier: earlier, Context: roundContext,
+			Seat: seatNumberOf(reply),
+		},
 	)
 	if err != nil {
 		s.cutSeat(ctx, reply, nil, chargedOf(billing), sink, true)
@@ -135,6 +161,20 @@ func (s *seatStream) streamSeat(
 		case <-ctx.Done():
 			cancelUpstream()
 			s.abort(ctx, []conversation.Message{reply}, reply.RoundID, chargedOf(billing))
+			return "", false
+		case <-firstTokenC:
+			firstTokenC = nil
+			if firstTextAt != nil {
+				continue
+			}
+			// 首字超时按「首字前失败」处理：该位定稿中断、本轮暂停。
+			cancelUpstream()
+			s.cutSeat(ctx, reply, nil, chargedOf(billing), sink, true)
+			return "", false
+		case <-totalC:
+			// 整体超时按「连接断开」处理：已写正文保留、该位定稿中断、本轮暂停。
+			cancelUpstream()
+			s.cutSeat(ctx, reply, firstTextAt, chargedOf(billing), sink, true)
 			return "", false
 		case delta, ok := <-stream:
 			if !ok {
@@ -173,6 +213,9 @@ func (s *seatStream) streamSeat(
 					return "", false
 				}
 				firstTextAt = &at
+				// 首字已到，后续不再受首字超时约束。
+				firstTokenC = nil
+				stopTimeout(firstTokenTimer)
 			}
 			if err := s.repository.AppendMessageText(ctx, reply.ID, delta.Text); err != nil {
 				cancelUpstream()
@@ -247,6 +290,10 @@ func (s *seatStream) cutSeat(
 	if err := sink.SeatDone(reply.ID, conversation.MessageCut, firstTextAt); err != nil {
 		return false
 	}
+	// 这一位没说完就是本轮暂停：在 seat_done(cut) 之后补一帧 round_paused，流在此结束。
+	if err := sink.RoundPaused(reply.RoundID, reply.ID); err != nil {
+		return false
+	}
 	if notify {
 		s.fail(sink, "UPSTREAM_FAILED", "这一轮没接住，已写的内容都留着。")
 	}
@@ -278,5 +325,63 @@ func (s *seatStream) endEarly(ctx context.Context, replies []conversation.Messag
 	defer cancel()
 	for _, reply := range replies {
 		_ = s.repository.FinalizeMessage(writeCtx, reply.ID, conversation.MessageCut)
+	}
+}
+
+// startHeartbeat 在生成期间定时刷新 rounds.updated_at，返回的函数用于停止心跳。
+func (s *seatStream) startHeartbeat(ctx context.Context, roundID string) func() {
+	interval := s.config.HeartbeatInterval
+	if interval <= 0 {
+		interval = roundHeartbeatInterval
+	}
+	done := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				if err := s.repository.TouchRound(writeCtx, roundID, s.clock.Now()); err != nil {
+					s.warn(writeCtx, "touch generating round failed", "", err)
+				}
+				cancel()
+			}
+		}
+	}()
+	return func() { close(done) }
+}
+
+func (s *seatStream) warn(ctx context.Context, message, accountRef string, err error) {
+	if s.config.Logger == nil {
+		return
+	}
+	s.config.Logger.WarnContext(ctx, message, "account_ref", accountRef, "error", err)
+}
+
+// seatNumberOf 取应答所在的座位号；单聊没有座位时按第一席算。
+func seatNumberOf(message conversation.Message) int {
+	if message.SeatOrder != nil {
+		return *message.SeatOrder
+	}
+	return 1
+}
+
+// newTimeout 按间隔建一个一次性计时器；间隔不为正时返回空通道，表示不设这项超时。
+func newTimeout(interval time.Duration) (*time.Timer, <-chan time.Time) {
+	if interval <= 0 {
+		return nil, nil
+	}
+	timer := time.NewTimer(interval)
+	return timer, timer.C
+}
+
+func stopTimeout(timer *time.Timer) {
+	if timer != nil {
+		timer.Stop()
 	}
 }

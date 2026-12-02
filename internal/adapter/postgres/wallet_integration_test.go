@@ -112,13 +112,12 @@ var _ = Describe("钱包扣费", func() {
 		Expect(countRows(ctx, "ledger_entries")).To(Equal(2))
 	})
 
-	It("读余额：新账号是 10,000，没有余额行的账号按零处理", func(ctx SpecContext) {
+	It("读余额：新账号是 10,000，没有钱包行的账号返回明确错误", func(ctx SpecContext) {
 		balance, err := repository.Balance(ctx, "acc-ref-1")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(balance).To(Equal(int64(10_000)))
 
-		missing, err := repository.Balance(ctx, "acc-ref-missing")
-		Expect(err).NotTo(HaveOccurred())
-		Expect(missing).To(BeZero())
+		_, err = repository.Balance(ctx, "acc-ref-missing")
+		Expect(err).To(MatchError(walletapp.ErrWalletMissing))
 	})
 });

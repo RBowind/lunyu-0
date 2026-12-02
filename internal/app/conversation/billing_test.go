@@ -61,6 +61,7 @@ var _ = Describe("私聊按条计费", func() {
 		use = app.NewStartRound(
 			repository, sages, profiles, billing, generator, &fakeMatcher{}, fakeClock{now: testNow},
 			app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
+			app.StreamConfig{},
 		)
 		input = app.StartRoundInput{
 			Owner: billingOwner(), ConversationID: "conv-1", RequestID: "req-1",
@@ -111,6 +112,7 @@ var _ = Describe("私聊按条计费", func() {
 		use = app.NewStartRound(
 			repository, sages, profiles, billing, blockingGenerator{}, &fakeMatcher{}, fakeClock{now: testNow},
 			app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
+			app.StreamConfig{},
 		)
 		sink.onDelta = cancel
 
@@ -184,6 +186,7 @@ var _ = Describe("群聊按条计费", func() {
 		use = app.NewStartRound(
 			repository, sages, profiles, billing, generator, &fakeMatcher{ids: []int{3, 4, 1}},
 			fakeClock{now: testNow}, app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
+			app.StreamConfig{},
 		)
 		input = app.StartRoundInput{
 			Owner: billingOwner(), ConversationID: "conv-1", RequestID: "req-1",
@@ -247,7 +250,7 @@ var _ = Describe("续写不重复计费", func() {
 		billing.balance = 9_960
 		generator = &fakeGenerator{chunks: []app.Delta{{Text: "问的是"}}}
 		sink = &eventRecorder{}
-		use = app.NewContinueRound(repository, sages, billing, generator, fakeClock{now: testNow})
+		use = app.NewContinueRound(repository, sages, billing, generator, fakeClock{now: testNow}, app.StreamConfig{})
 
 		sageID := 3
 		seat := 1

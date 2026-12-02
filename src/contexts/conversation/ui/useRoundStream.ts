@@ -100,6 +100,13 @@ export function useRoundStream({
             finalStatus = event.status;
             if (event.status === 'cut') cut = true;
           }
+          if (event.type === 'round_paused') {
+            // 暂停由事件声明：记住停在哪一位，流结束后进暂停态。
+            roundId = event.roundId;
+            messageId = event.messageId;
+            cut = true;
+            finalStatus = 'cut';
+          }
           if (event.type === 'round_settled' && event.status === 'halted') {
             halted = true;
           }
@@ -238,6 +245,19 @@ export function useRoundStream({
             cut = true;
             setState((current) =>
               current.status === 'streaming' ? { ...current, replyStatus: 'cut' } : current,
+            );
+          }
+          if (event.type === 'round_paused') {
+            cut = true;
+            setState((current) =>
+              current.status === 'streaming'
+                ? {
+                    ...current,
+                    roundId: event.roundId,
+                    messageId: event.messageId,
+                    replyStatus: 'cut',
+                  }
+                : current,
             );
           }
           if (event.type === 'error') {

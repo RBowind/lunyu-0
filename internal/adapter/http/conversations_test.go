@@ -131,7 +131,7 @@ func (s *fakeStore) HasGeneratingRound(_ context.Context, conversationID string)
 	return ok, nil
 }
 
-func (s *fakeStore) CreateRound(_ context.Context, round conversation.Round, user, reply conversation.Message) (conversation.Round, conversation.Message, conversation.Message, error) {
+func (s *fakeStore) CreateRound(_ context.Context, round conversation.Round, user, reply conversation.Message, _ *app.GuestQuotaClaim) (conversation.Round, conversation.Message, conversation.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := round.ConversationID + "|" + round.RequestID
@@ -153,7 +153,7 @@ func (s *fakeStore) CreateRound(_ context.Context, round conversation.Round, use
 	return round, user, reply, nil
 }
 
-func (s *fakeStore) CreateGroupRound(_ context.Context, round conversation.Round, user conversation.Message, replies []conversation.Message, seats []int) (conversation.Round, conversation.Message, []conversation.Message, error) {
+func (s *fakeStore) CreateGroupRound(_ context.Context, round conversation.Round, user conversation.Message, replies []conversation.Message, seats []int, _ *app.GuestQuotaClaim) (conversation.Round, conversation.Message, []conversation.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := round.ConversationID + "|" + round.RequestID
@@ -243,15 +243,23 @@ func (s *fakeStore) ReopenRound(_ context.Context, roundID string, _ time.Time) 
 	return nil
 }
 
-func (s *fakeStore) HaltPausedRounds(_ context.Context, conversationID string, _ time.Time) error {
+func (s *fakeStore) ReclaimStaleRounds(
+	_ context.Context, conversationID string, staleBefore, at time.Time,
+) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, round := range s.rounds {
-		if round.ConversationID != conversationID || round.Status != conversation.RoundPaused {
+		if round.ConversationID != conversationID {
+			continue
+		}
+		stale := round.Status == conversation.RoundGenerating && round.UpdatedAt.Before(staleBefore)
+		if round.Status != conversation.RoundPaused && !stale {
 			continue
 		}
 		round.Status = conversation.RoundHalted
+		round.SettledAt = &at
 		s.rounds[id] = round
+		delete(s.generating, round.ConversationID)
 		s.halted = append(s.halted, id)
 		for messageID, message := range s.messages {
 			if message.RoundID == id &&
@@ -261,6 +269,10 @@ func (s *fakeStore) HaltPausedRounds(_ context.Context, conversationID string, _
 			}
 		}
 	}
+	return nil
+}
+
+func (s *fakeStore) TouchRound(_ context.Context, _ string, _ time.Time) error {
 	return nil
 }
 
@@ -411,8 +423,10 @@ func newConversationHandlerWithBilling(
 		Rounds: app.NewStartRound(
 			store, sages, profiles, billing, generator, matcher, fixedClock{},
 			app.NewGuestRoundQuota(quota, fixedClock{}),
+			app.StreamConfig{Logger: logger},
 		),
-		Continue: app.NewContinueRound(store, sages, billing, generator, fixedClock{}),
+		Continue: app.NewContinueRound(store, sages, billing, generator, fixedClock{},
+			app.StreamConfig{Logger: logger}),
 	}
 	return apihandler.NewServerWithConversations(&fakeLister{}, &fakeReady{}, useCases, logger).Handler()
 }
@@ -470,9 +484,14 @@ type stubGuestQuota struct {
 	err   error
 }
 
-func (s *stubGuestQuota) Consume(_ context.Context, deviceID string, ip netip.Addr, now time.Time) error {
+func (s *stubGuestQuota) Claim(
+	_ context.Context, deviceID string, ip netip.Addr, now time.Time,
+) (*app.GuestQuotaClaim, error) {
 	s.calls = append(s.calls, quotaCall{deviceID: deviceID, ip: ip, now: now})
-	return s.err
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &app.GuestQuotaClaim{DeviceID: deviceID, IP: ip, At: now}, nil
 }
 
 func singleRow() conversation.Conversation {
@@ -838,8 +857,11 @@ var _ = Describe("会话接口", func() {
 		events, err := readSSE(response)
 		Expect(err).NotTo(HaveOccurred())
 
-		Expect(events[len(events)-2].Name).To(Equal("seat_done"))
-		Expect(events[len(events)-2].Data["status"]).To(Equal("cut"))
+		Expect(events[len(events)-3].Name).To(Equal("seat_done"))
+		Expect(events[len(events)-3].Data["status"]).To(Equal("cut"))
+		Expect(events[len(events)-2].Name).To(Equal("round_paused"))
+		Expect(events[len(events)-2].Data["roundId"]).NotTo(BeEmpty())
+		Expect(events[len(events)-2].Data["messageId"]).NotTo(BeEmpty())
 		Expect(events[len(events)-1].Name).To(Equal("error"))
 		Expect(events[len(events)-1].Data["code"]).To(Equal("UPSTREAM_FAILED"))
 		Expect(store.pauseCount()).To(Equal(1))

@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -23,13 +24,30 @@ var (
 	repository *postgres.SageRepository
 )
 
+// testDatabaseName 报告库名是否带测试标记：_test 后缀或 _fix 段（如 lunyu_fix_a）。
+func testDatabaseName(name string) bool {
+	if strings.HasSuffix(name, "_test") {
+		return true
+	}
+	for _, part := range strings.Split(name, "_") {
+		if part == "fix" {
+			return true
+		}
+	}
+	return false
+}
+
 var _ = BeforeSuite(func() {
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
 		url = "postgres://born@127.0.0.1:5432/lunyu_test?sslmode=disable"
 	}
-	var err error
-	pool, err = pgxpool.New(context.Background(), url)
+	config, err := pgxpool.ParseConfig(url)
+	Expect(err).NotTo(HaveOccurred())
+	// 这套用例会反复重建 public schema：库名不带测试标记时直接拒绝，避免误清开发库。
+	Expect(testDatabaseName(config.ConnConfig.Database)).To(BeTrue(),
+		"TEST_DATABASE_URL 的库名必须带 _test 后缀或 _fix 段，当前是 %q", config.ConnConfig.Database)
+	pool, err = pgxpool.NewWithConfig(context.Background(), config)
 	Expect(err).NotTo(HaveOccurred())
 	Expect(pool.Ping(context.Background())).To(Succeed())
 	repository = postgres.NewSageRepository(pool)

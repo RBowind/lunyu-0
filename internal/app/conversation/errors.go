@@ -30,4 +30,6 @@ var (
 	ErrMessageNotFound = errors.New("message not found")
 	// ErrQuotaInsufficient 表示账号余额不足一条应答，不能开轮。
 	ErrQuotaInsufficient = errors.New("quota insufficient")
+	// ErrRoundStateConflict 表示这一轮已经不在可迁移的状态上，写回被状态守卫拒绝。
+	ErrRoundStateConflict = errors.New("round state conflict")
 )

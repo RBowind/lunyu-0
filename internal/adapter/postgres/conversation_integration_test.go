@@ -135,7 +135,7 @@ var _ = Describe("会话存储", func() {
 		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
 		round, user, reply := newRound(item.ID, "req-1", "第一问")
 
-		storedRound, storedUser, storedReply, err := conversationRepo().CreateRound(ctx, round, user, reply)
+		storedRound, storedUser, storedReply, err := conversationRepo().CreateRound(ctx, round, user, reply, nil)
 
 		Expect(err).NotTo(HaveOccurred())
 		Expect(storedRound.Seq).To(Equal(1))
@@ -144,7 +144,7 @@ var _ = Describe("会话存储", func() {
 		Expect(conversationRepo().SettleRound(ctx, round.ID, conversation.RoundSettled, 0, time.Now().UTC())).To(Succeed())
 
 		secondRound, secondUser, secondReply := newRound(item.ID, "req-2", "第二问")
-		storedSecond, storedSecondUser, storedSecondReply, err := conversationRepo().CreateRound(ctx, secondRound, secondUser, secondReply)
+		storedSecond, storedSecondUser, storedSecondReply, err := conversationRepo().CreateRound(ctx, secondRound, secondUser, secondReply, nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(storedSecond.Seq).To(Equal(2))
 		Expect(storedSecondUser.Seq).To(Equal(3))
@@ -155,11 +155,11 @@ var _ = Describe("会话存储", func() {
 		item := newSingleConversation("dev:demo", 3)
 		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
 		round, user, reply := newRound(item.ID, "req-1", "第一问")
-		_, _, _, err := conversationRepo().CreateRound(ctx, round, user, reply)
+		_, _, _, err := conversationRepo().CreateRound(ctx, round, user, reply, nil)
 		Expect(err).NotTo(HaveOccurred())
 
 		duplicate, duplicateUser, duplicateReply := newRound(item.ID, "req-1", "同一请求")
-		_, _, _, err = conversationRepo().CreateRound(ctx, duplicate, duplicateUser, duplicateReply)
+		_, _, _, err = conversationRepo().CreateRound(ctx, duplicate, duplicateUser, duplicateReply, nil)
 
 		Expect(errors.Is(err, app.ErrRoundInProgress)).To(BeTrue())
 	})
@@ -168,11 +168,11 @@ var _ = Describe("会话存储", func() {
 		item := newSingleConversation("dev:demo", 3)
 		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
 		round, user, reply := newRound(item.ID, "req-1", "第一问")
-		_, _, _, err := conversationRepo().CreateRound(ctx, round, user, reply)
+		_, _, _, err := conversationRepo().CreateRound(ctx, round, user, reply, nil)
 		Expect(err).NotTo(HaveOccurred())
 
 		round2, user2, reply2 := newRound(item.ID, "req-2", "第二问")
-		_, _, _, err = conversationRepo().CreateRound(ctx, round2, user2, reply2)
+		_, _, _, err = conversationRepo().CreateRound(ctx, round2, user2, reply2, nil)
 
 		Expect(errors.Is(err, app.ErrRoundInProgress)).To(BeTrue())
 	})
@@ -182,7 +182,7 @@ var _ = Describe("会话存储", func() {
 		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
 		for index := 1; index <= 3; index++ {
 			round, user, reply := newRound(item.ID, "req-"+itoa(index), "第"+itoa(index)+"问")
-			_, _, _, err := conversationRepo().CreateRound(ctx, round, user, reply)
+			_, _, _, err := conversationRepo().CreateRound(ctx, round, user, reply, nil)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(conversationRepo().SettleRound(ctx, round.ID, conversation.RoundSettled, 0, time.Now().UTC())).To(Succeed())
 		}
@@ -235,7 +235,7 @@ var _ = Describe("会话存储", func() {
 		item := newSingleConversation("dev:demo", 3)
 		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
 		round, user, reply := newRound(item.ID, "req-1", "第一问")
-		_, _, storedReply, err := conversationRepo().CreateRound(ctx, round, user, reply)
+		_, _, storedReply, err := conversationRepo().CreateRound(ctx, round, user, reply, nil)
 		Expect(err).NotTo(HaveOccurred())
 		at := time.Now().UTC()
 
@@ -302,7 +302,7 @@ var _ = Describe("群聊存储", func() {
 			})
 		}
 
-		storedRound, storedUser, storedReplies, err := conversationRepo().CreateGroupRound(ctx, round, user, replies, seats)
+		storedRound, storedUser, storedReplies, err := conversationRepo().CreateGroupRound(ctx, round, user, replies, seats, nil)
 
 		Expect(err).NotTo(HaveOccurred())
 		Expect(storedRound.Seq).To(Equal(1))
@@ -358,7 +358,7 @@ var _ = Describe("群聊存储", func() {
 			})
 		}
 
-		_, _, storedReplies, err := conversationRepo().CreateGroupRound(ctx, round, user, replies, seats)
+		_, _, storedReplies, err := conversationRepo().CreateGroupRound(ctx, round, user, replies, seats, nil)
 		Expect(err).NotTo(HaveOccurred())
 
 		texts := []string{"仁者爱人。", "道可道，非常道。", "我唯一知道的是我一无所知。"}
@@ -418,12 +418,12 @@ var _ = Describe("群聊存储", func() {
 		}
 
 		firstRound, firstUser, firstReplies := build("req-1")
-		_, _, _, err := conversationRepo().CreateGroupRound(ctx, firstRound, firstUser, firstReplies, seats)
+		_, _, _, err := conversationRepo().CreateGroupRound(ctx, firstRound, firstUser, firstReplies, seats, nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(conversationRepo().SettleRound(ctx, firstRound.ID, conversation.RoundSettled, 0, now)).To(Succeed())
 
 		secondRound, secondUser, secondReplies := build("req-2")
-		storedSecond, storedSecondUser, storedSecondReplies, err := conversationRepo().CreateGroupRound(ctx, secondRound, secondUser, secondReplies, seats)
+		storedSecond, storedSecondUser, storedSecondReplies, err := conversationRepo().CreateGroupRound(ctx, secondRound, secondUser, secondReplies, seats, nil)
 
 		Expect(err).NotTo(HaveOccurred())
 		Expect(storedSecond.Seq).To(Equal(2))
@@ -485,7 +485,7 @@ var _ = Describe("暂停续轮存储", func() {
 				Status: conversation.MessageThinking, CreatedAt: now,
 			})
 		}
-		_, _, storedReplies, err := conversationRepo().CreateGroupRound(ctx, round, user, replies, seats)
+		_, _, storedReplies, err := conversationRepo().CreateGroupRound(ctx, round, user, replies, seats, nil)
 		ExpectWithOffset(1, err).NotTo(HaveOccurred())
 		return item, round, storedReplies
 	}
@@ -523,7 +523,16 @@ var _ = Describe("暂停续轮存储", func() {
 		Expect(conversationRepo().FinalizeMessage(ctx, replies[1].ID, conversation.MessageDone)).To(Succeed())
 		Expect(conversationRepo().AppendMessageText(ctx, replies[2].ID, "我唯一知道的是我一无所知。")).To(Succeed())
 		Expect(conversationRepo().FinalizeMessage(ctx, replies[2].ID, conversation.MessageDone)).To(Succeed())
-		Expect(conversationRepo().SettleRound(ctx, round.ID, conversation.RoundSettled, 2, now)).To(Succeed())
+		// 两条应答的计费流水已经落库；结清时按流水条数回填，传入的内存计数 0 不作数。
+		for _, messageID := range []string{replies[1].ID, replies[2].ID} {
+			_, err := pool.Exec(ctx,
+				"insert into ledger_entries (id, kind, amount_fish, ref_type, ref_id, idempotency_key, created_at) "+
+					"values ($1, 'charge', -40, 'round', $2, $3, $4)",
+				app.NewID(), round.ID, messageID, now,
+			)
+			Expect(err).NotTo(HaveOccurred())
+		}
+		Expect(conversationRepo().SettleRound(ctx, round.ID, conversation.RoundSettled, 0, now)).To(Succeed())
 
 		reopened, found, err := conversationRepo().GetRound(ctx, round.ID)
 		Expect(err).NotTo(HaveOccurred())
@@ -559,7 +568,9 @@ var _ = Describe("暂停续轮存储", func() {
 		Expect(found).To(BeTrue())
 		Expect(stored.Status).To(Equal(conversation.RoundGenerating))
 		Expect(conversationRepo().PauseRound(ctx, round.ID, 2, now)).To(Succeed())
-		Expect(conversationRepo().HaltPausedRounds(ctx, round.ConversationID, now)).To(Succeed())
+		Expect(conversationRepo().ReclaimStaleRounds(
+			ctx, round.ConversationID, now.Add(-120*time.Second), now,
+		)).To(Succeed())
 
 		halted, found, err := conversationRepo().GetRound(ctx, round.ID)
 		Expect(err).NotTo(HaveOccurred())
@@ -577,5 +588,100 @@ var _ = Describe("暂停续轮存储", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(found).To(BeTrue())
 		Expect(unstarted.Status).To(Equal(conversation.MessageCut))
+	})
+
+	It("超时的生成中轮被回收成提前终止，未定稿应答定稿为中断，随后可以开新轮", func(ctx SpecContext) {
+		item, round, replies := buildGroupRound(ctx, "req-stale")
+		now := time.Now().UTC().Truncate(time.Millisecond)
+		_, err := pool.Exec(ctx, "update rounds set updated_at = $2 where id = $1", round.ID, now.Add(-3*time.Minute))
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(conversationRepo().ReclaimStaleRounds(
+			ctx, round.ConversationID, now.Add(-120*time.Second), now,
+		)).To(Succeed())
+
+		halted, found, err := conversationRepo().GetRound(ctx, round.ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(halted.Status).To(Equal(conversation.RoundHalted))
+		Expect(halted.SettledAt).NotTo(BeNil())
+		for _, reply := range replies {
+			item, found, err := conversationRepo().GetMessage(ctx, reply.ID)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(found).To(BeTrue())
+			Expect(item.Status).To(Equal(conversation.MessageCut))
+		}
+
+		// 回收后同一会话可以再开新轮，不会再撞生成中唯一索引。
+		nextNow := now
+		next := conversation.Round{
+			ID: app.NewID(), ConversationID: item.ID, RequestID: "req-after-stale",
+			Trigger: conversation.TriggerQuestion, UserInput: "换一个话题",
+			Status: conversation.RoundGenerating, CreatedAt: nextNow, UpdatedAt: nextNow,
+		}
+		user := conversation.Message{
+			ID: app.NewID(), ConversationID: item.ID, RoundID: next.ID,
+			Role: conversation.RoleUser, Content: "换一个话题",
+			Status: conversation.MessageDone, CreatedAt: nextNow,
+		}
+		sageID := 3
+		seat := 1
+		reply := conversation.Message{
+			ID: app.NewID(), ConversationID: item.ID, RoundID: next.ID,
+			Role: conversation.RoleSage, SageID: &sageID, SeatOrder: &seat,
+			Status: conversation.MessageThinking, CreatedAt: nextNow,
+		}
+		_, _, _, err = conversationRepo().CreateRound(ctx, next, user, reply, nil)
+		Expect(err).NotTo(HaveOccurred())
+	})
+
+	It("未超时的生成中轮不回收", func(ctx SpecContext) {
+		_, round, replies := buildGroupRound(ctx, "req-live")
+		now := time.Now().UTC().Truncate(time.Millisecond)
+		_, err := pool.Exec(ctx, "update rounds set updated_at = $2 where id = $1", round.ID, now.Add(-30*time.Second))
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(conversationRepo().ReclaimStaleRounds(
+			ctx, round.ConversationID, now.Add(-120*time.Second), now,
+		)).To(Succeed())
+
+		stored, found, err := conversationRepo().GetRound(ctx, round.ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(stored.Status).To(Equal(conversation.RoundGenerating))
+		item, found, err := conversationRepo().GetMessage(ctx, replies[0].ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(item.Status).To(Equal(conversation.MessageThinking))
+	})
+
+	It("生成中定时刷新 updated_at", func(ctx SpecContext) {
+		_, round, _ := buildGroupRound(ctx, "req-touch")
+		old := time.Now().UTC().Truncate(time.Millisecond).Add(-time.Minute)
+		_, err := pool.Exec(ctx, "update rounds set updated_at = $2 where id = $1", round.ID, old)
+		Expect(err).NotTo(HaveOccurred())
+		now := time.Now().UTC().Truncate(time.Millisecond)
+
+		Expect(conversationRepo().TouchRound(ctx, round.ID, now)).To(Succeed())
+
+		stored, found, err := conversationRepo().GetRound(ctx, round.ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(stored.UpdatedAt.Equal(now)).To(BeTrue())
+	})
+
+	It("结清或暂停之后迟到的写回被状态守卫拒绝", func(ctx SpecContext) {
+		_, round, _ := buildGroupRound(ctx, "req-guard")
+		now := time.Now().UTC().Truncate(time.Millisecond)
+		Expect(conversationRepo().SettleRound(ctx, round.ID, conversation.RoundSettled, 0, now)).To(Succeed())
+
+		Expect(conversationRepo().PauseRound(ctx, round.ID, 0, now)).To(MatchError(app.ErrRoundStateConflict))
+		Expect(conversationRepo().SettleRound(ctx, round.ID, conversation.RoundSettled, 0, now)).
+			To(MatchError(app.ErrRoundStateConflict))
+
+		stored, found, err := conversationRepo().GetRound(ctx, round.ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(stored.Status).To(Equal(conversation.RoundSettled))
 	})
 })

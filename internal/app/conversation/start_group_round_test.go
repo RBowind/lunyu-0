@@ -56,6 +56,7 @@ var _ = Describe("开一轮群聊", func() {
 		use = app.NewStartRound(
 			repository, sages, profiles, billing, generator, matcher, fakeClock{now: testNow},
 			app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
+			app.StreamConfig{},
 		)
 		input = app.StartRoundInput{
 			Owner:          conversation.Owner{Type: conversation.OwnerAccount, Key: "dev:demo"},
@@ -218,6 +219,9 @@ var _ = Describe("开一轮群聊", func() {
 		Expect(generator.requests).To(HaveLen(1))
 		Expect(repository.finalized[repository.groupReplies[0][0].ID]).To(Equal(conversation.MessageCut))
 		Expect(repository.paused).To(ContainElement(repository.createdRounds[0].ID))
+		Expect(sink.paused).To(HaveLen(1))
+		Expect(sink.paused[0].roundID).To(Equal(repository.createdRounds[0].ID))
+		Expect(sink.paused[0].messageID).To(Equal(repository.groupReplies[0][0].ID))
 	})
 
 	It("游客开群聊一轮也只扣一次，与阵容人数无关", func() {

@@ -20,13 +20,15 @@ type Config struct {
 	LLM             LLM
 }
 
-// LLM 是模型端口的选择与假实现开关。
+// LLM 是模型端口的选择、假实现开关与流式生成的超时。
 type LLM struct {
-	Provider        string
-	FirstTokenDelay time.Duration
-	CutAfterChars   int
-	Empty           bool
-	MatchEmpty      bool
+	Provider          string
+	FirstTokenDelay   time.Duration
+	CutAfterChars     int
+	Empty             bool
+	MatchEmpty        bool
+	FirstTokenTimeout time.Duration
+	TotalTimeout      time.Duration
 }
 
 // Database 是连接池参数。
@@ -137,12 +139,28 @@ func loadLLM() (LLM, error) {
 	if err != nil {
 		return LLM{}, err
 	}
+	firstTokenTimeout, err := durationEnv("LUNYU_LLM_FIRST_TOKEN_TIMEOUT", 30*time.Second)
+	if err != nil {
+		return LLM{}, err
+	}
+	if firstTokenTimeout <= 0 {
+		return LLM{}, fmt.Errorf("LUNYU_LLM_FIRST_TOKEN_TIMEOUT must be positive")
+	}
+	totalTimeout, err := durationEnv("LUNYU_LLM_TOTAL_TIMEOUT", 180*time.Second)
+	if err != nil {
+		return LLM{}, err
+	}
+	if totalTimeout <= 0 {
+		return LLM{}, fmt.Errorf("LUNYU_LLM_TOTAL_TIMEOUT must be positive")
+	}
 	return LLM{
-		Provider:        provider,
-		FirstTokenDelay: firstTokenDelay,
-		CutAfterChars:   cutAfterChars,
-		Empty:           empty,
-		MatchEmpty:      matchEmpty,
+		Provider:          provider,
+		FirstTokenDelay:   firstTokenDelay,
+		CutAfterChars:     cutAfterChars,
+		Empty:             empty,
+		MatchEmpty:        matchEmpty,
+		FirstTokenTimeout: firstTokenTimeout,
+		TotalTimeout:      totalTimeout,
 	}, nil
 }
 

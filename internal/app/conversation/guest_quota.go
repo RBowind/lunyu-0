@@ -7,7 +7,7 @@ import (
 	"lunyu/internal/domain/conversation"
 )
 
-// GuestRoundQuota 在开轮前扣一次游客免费次数，与会话类型和阵容人数无关。
+// GuestRoundQuota 在开轮前把游客免费次数换成一次扣减凭据，与会话类型和阵容人数无关。
 type GuestRoundQuota struct {
 	quota GuestQuota
 	clock Clock
@@ -34,13 +34,17 @@ func (g *GuestRemaining) Remaining(ctx context.Context, deviceID string, ip neti
 	return g.quota.Remaining(ctx, deviceID, ip, g.clock.Now())
 }
 
-// Consume 对游客会话扣一次次数；账号会话直接放行。
-func (q *GuestRoundQuota) Consume(ctx context.Context, target conversation.Conversation, ip netip.Addr) error {
+// Claim 为游客会话换一次扣减凭据；账号会话返回空凭据，直接放行。
+func (q *GuestRoundQuota) Claim(
+	ctx context.Context,
+	target conversation.Conversation,
+	ip netip.Addr,
+) (*GuestQuotaClaim, error) {
 	if target.OwnerType != conversation.OwnerGuest {
-		return nil
+		return nil, nil
 	}
 	if target.OwnerKey == "" || !ip.IsValid() {
-		return ErrInvalidInput
+		return nil, ErrInvalidInput
 	}
-	return q.quota.Consume(ctx, target.OwnerKey, ip, q.clock.Now())
+	return q.quota.Claim(ctx, target.OwnerKey, ip, q.clock.Now())
 }

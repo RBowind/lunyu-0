@@ -56,6 +56,7 @@ var _ = Describe("追问与点名", func() {
 		use = app.NewStartRound(
 			repository, sages, profiles, billing, generator, matcher, fakeClock{now: testNow},
 			app.NewGuestRoundQuota(&fakeGuestQuota{}, fakeClock{now: testNow}),
+			app.StreamConfig{},
 		)
 		input = app.StartRoundInput{
 			Owner:          conversation.Owner{Type: conversation.OwnerAccount, Key: "dev:demo"},

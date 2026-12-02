@@ -3,9 +3,13 @@ package conversation
 import (
 	"context"
 	"net/netip"
+	"time"
 
 	"lunyu/internal/domain/conversation"
 )
+
+// StaleRoundAfter 是残留判定窗口：生成中超过这段时间没有刷新 updated_at 的轮按残留回收。
+const StaleRoundAfter = 120 * time.Second
 
 // StartRoundInput 是一次开轮请求。
 type StartRoundInput struct {
@@ -35,6 +39,7 @@ type StartRound struct {
 	matcher    SeatMatcher
 	clock      Clock
 	quota      RoundQuota
+	config     StreamConfig
 	stream     *seatStream
 }
 
@@ -49,11 +54,12 @@ func NewStartRound(
 	matcher SeatMatcher,
 	clock Clock,
 	quota RoundQuota,
+	config StreamConfig,
 ) *StartRound {
 	return &StartRound{
 		repository: repository, sages: sages, profiles: profiles, billing: billing,
-		generator: generator, matcher: matcher, clock: clock, quota: quota,
-		stream: newSeatStream(repository, billing, generator, clock),
+		generator: generator, matcher: matcher, clock: clock, quota: quota, config: config,
+		stream: newSeatStream(repository, billing, generator, clock, config),
 	}
 }
 
@@ -111,6 +117,12 @@ func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink E
 	} else if exists {
 		return ErrRoundInProgress
 	}
+	now := uc.clock.Now()
+	// 开轮前先回收本会话的残留轮：超时的生成中轮与暂停轮都提前终止，已写正文保留。
+	// 不另起后台清扫任务，回收与开轮在同一条请求路径上。
+	if err := uc.repository.ReclaimStaleRounds(ctx, current.ID, now.Add(-StaleRoundAfter), now); err != nil {
+		return err
+	}
 	if generating, err := uc.repository.HasGeneratingRound(ctx, current.ID); err != nil {
 		return err
 	} else if generating {
@@ -136,14 +148,13 @@ func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink E
 		}
 	}
 
-	if err := uc.quota.Consume(ctx, current, input.GuestIP); err != nil {
-		return err
-	}
-
-	now := uc.clock.Now()
-	// 暂停中的旧轮先提前终止，保留已写内容；不然使用者另起话题时两轮会争同一会话。
-	if err := uc.repository.HaltPausedRounds(ctx, current.ID, now); err != nil {
-		return err
+	// 游客次数只换凭据，判定与扣减随建轮写在同一事务里，建轮失败时不会白扣。
+	var claim *GuestQuotaClaim
+	if current.OwnerType == conversation.OwnerGuest {
+		claim, err = uc.quota.Claim(ctx, current, input.GuestIP)
+		if err != nil {
+			return err
+		}
 	}
 	round := conversation.Round{
 		ID:             NewID(),
@@ -188,10 +199,14 @@ func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink E
 		storedReplies []conversation.Message
 	)
 	if current.Kind == conversation.KindGroup {
-		storedRound, storedUser, storedReplies, err = uc.repository.CreateGroupRound(ctx, round, userMessage, replies, rosterIDs)
+		storedRound, storedUser, storedReplies, err = uc.repository.CreateGroupRound(
+			ctx, round, userMessage, replies, rosterIDs, claim,
+		)
 	} else {
 		var storedReply conversation.Message
-		storedRound, storedUser, storedReply, err = uc.repository.CreateRound(ctx, round, userMessage, replies[0])
+		storedRound, storedUser, storedReply, err = uc.repository.CreateRound(
+			ctx, round, userMessage, replies[0], claim,
+		)
 		storedReplies = []conversation.Message{storedReply}
 	}
 	if err != nil {
