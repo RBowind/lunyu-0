@@ -282,6 +282,50 @@ describe('私聊页', () => {
     await waitFor(() => expect(rounds).toBe(1));
   });
 
+  it('输入位声明 1000 字上限', async () => {
+    renderChat({ messages: () => emptyPage() });
+
+    const field = await screen.findByRole('textbox', { name: '发送' });
+    expect(field).toHaveAttribute('maxlength', '1000');
+  });
+
+  it('断流后点重试，正文接在已写内容后面', async () => {
+    renderChat({
+      messages: () => emptyPage(),
+      events: [
+        ackEvent(),
+        ...deltaEvents(['你']),
+        {
+          type: 'seat_done',
+          messageId: 'reply-1',
+          status: 'cut',
+          firstTextAt: '2026-12-02T10:00:00Z',
+        },
+        { type: 'error', code: 'UPSTREAM_FAILED', message: '这一轮没接住，已写的内容都留着。' },
+      ],
+      continueEvents: [
+        { type: 'seat_start', messageId: 'reply-1', seat: 1, sageId: 3 },
+        ...deltaEvents(['问', '的是']),
+        {
+          type: 'seat_done',
+          messageId: 'reply-1',
+          status: 'cut',
+          firstTextAt: '2026-12-02T10:00:00Z',
+        },
+        { type: 'error', code: 'UPSTREAM_FAILED', message: '这一轮没接住，已写的内容都留着。' },
+      ],
+      delayMs: 10,
+    });
+
+    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+    await userEvent.click(await screen.findByRole('button', { name: '重试' }));
+
+    await waitFor(() => {
+      expect(document.querySelector('.ly-turn__body')?.textContent).toBe('你问的是');
+    });
+  });
+
   it('空输入只在原页提示，不发请求', async () => {
     let rounds = 0;
     renderChat({
