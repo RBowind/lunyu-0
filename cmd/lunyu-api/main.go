@@ -84,6 +84,7 @@ func run() error {
 	accountUseCases := apihandler.AccountUseCases{
 		Ensure:   accountapp.NewEnsureAccount(accountRepository, clock.System{}),
 		Complete: accountapp.NewCompleteProfile(accountRepository, clock.System{}),
+		Claim:    accountapp.NewClaimGuest(accountRepository),
 	}
 
 	server := &http.Server{

@@ -55,6 +55,9 @@ export function createBrowserSessionStore(storage?: StorageLike): SessionStore {
       if (accountRef !== null) return { kind: 'account', accountRef };
       return { kind: 'guest', guestId: ensureGuestID() };
     },
+    readGuestId(): string {
+      return ensureGuestID();
+    },
     signIn(accountRef: string): void {
       if (target === null) return;
       try {

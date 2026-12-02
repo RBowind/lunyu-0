@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { BrowserRouter } from 'react-router';
 import { createDevLoginPort } from '../contexts/account/adapters/dev/login';
+import { createHttpGuestClaimPort } from '../contexts/account/adapters/http/claim';
 import { createHttpMePort } from '../contexts/account/adapters/http/me';
 import { createBrowserSessionStore } from '../contexts/account/adapters/http/session';
 import { createHttpSageDirectory } from '../contexts/catalog/adapters/http/sageDirectoryHttp';
@@ -24,6 +25,9 @@ export function App() {
     createHttpMePort({ baseUrl: apiBaseUrl, credentials: () => session.read() }),
   );
   const [loginPort] = useState(() => createDevLoginPort(session));
+  const [claimPort] = useState(() =>
+    createHttpGuestClaimPort({ baseUrl: apiBaseUrl, credentials: () => session.read() }),
+  );
 
   return (
     <AppProviders
@@ -32,6 +36,8 @@ export function App() {
       conversationPort={conversationPort}
       mePort={mePort}
       loginPort={loginPort}
+      claimPort={claimPort}
+      guestId={() => session.readGuestId()}
     >
       <BrowserRouter>
         <AppRoutes />
