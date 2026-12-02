@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
-import { ConversationError, isAbortError } from '../app/conversation';
+import { ConversationError, isAbortError, type ContinueAction } from '../app/conversation';
 import type { MessageStatus } from '../domain/message';
-import type { SeatAssignment } from '../domain/streamEvent';
+import type { SeatAssignment, StreamEvent } from '../domain/streamEvent';
 import { useConversationPort } from './conversationProvider';
 
 export type GroupTurn = {
@@ -25,11 +25,14 @@ export type GroupRoundFailure = {
 };
 
 export type GroupRoundState = {
-  readonly phase: 'idle' | 'matching' | 'streaming';
+  readonly phase: 'idle' | 'matching' | 'streaming' | 'paused';
   readonly topic: string;
   readonly seats: readonly SeatAssignment[] | null;
   readonly turns: readonly GroupTurn[];
   readonly failure: GroupRoundFailure | null;
+  // 暂停时记住这一轮与没说完的那条，两个出口都恢复同一轮。
+  readonly roundId: string | null;
+  readonly pausedMessageId: string | null;
 };
 
 const idleState: GroupRoundState = {
@@ -38,6 +41,8 @@ const idleState: GroupRoundState = {
   seats: null,
   turns: [],
   failure: null,
+  roundId: null,
+  pausedMessageId: null,
 };
 
 function newRequestId(): string {
@@ -74,6 +79,67 @@ export function useGroupRound({
   const controllerRef = useRef<AbortController | null>(null);
   const sendingRef = useRef(false);
 
+  const apply = useCallback((event: StreamEvent): void => {
+    if (event.type === 'seats') {
+      setState((current) =>
+        current.phase === 'idle'
+          ? current
+          : {
+              ...current,
+              phase: 'streaming',
+              seats: event.seats,
+              turns: event.seats.map((seat) => ({
+                seat: seat.seat,
+                sageId: seat.sageId,
+                messageId: null,
+                text: '',
+                status: 'thinking',
+              })),
+            },
+      );
+    }
+    if (event.type === 'seat_start') {
+      setState((current) =>
+        current.phase === 'idle'
+          ? current
+          : {
+              ...current,
+              turns: current.turns.map((turn) =>
+                turn.seat === event.seat
+                  ? { ...turn, messageId: event.messageId, status: 'speaking' }
+                  : turn,
+              ),
+            },
+      );
+    }
+    if (event.type === 'delta') {
+      setState((current) =>
+        current.phase === 'idle'
+          ? current
+          : {
+              ...current,
+              turns: current.turns.map((turn) =>
+                turn.messageId === event.messageId
+                  ? { ...turn, text: turn.text + event.text, status: 'speaking' }
+                  : turn,
+              ),
+            },
+      );
+    }
+    if (event.type === 'seat_done') {
+      setState((current) =>
+        current.phase === 'idle'
+          ? current
+          : {
+              ...current,
+              turns: current.turns.map((turn) =>
+                turn.messageId === event.messageId ? { ...turn, status: event.status } : turn,
+              ),
+            },
+      );
+    }
+  }, []);
+
   const send = useCallback(
     async (raw: string, options?: GroupRoundOptions) => {
       if (conversationId === undefined || sendingRef.current) return;
@@ -85,7 +151,7 @@ export function useGroupRound({
       const controller = new AbortController();
       controllerRef.current = controller;
       if (trigger === 'question') {
-        setState({ phase: 'matching', topic: text, seats: null, turns: [], failure: null });
+        setState({ ...idleState, phase: 'matching', topic: text });
       } else {
         // 阵容不变：直接用当轮座位把各席位摆成思考中，等 seat_start 逐个接手。
         const roster = seats ?? [];
@@ -94,6 +160,7 @@ export function useGroupRound({
             ? roster
             : roster.filter((seat) => seat.sageId === mentionSageId);
         setState({
+          ...idleState,
           phase: 'streaming',
           topic: text,
           seats: roster,
@@ -104,13 +171,17 @@ export function useGroupRound({
             text: '',
             status: 'thinking',
           })),
-          failure: null,
         });
       }
 
       let failure: GroupRoundFailure | null = null;
       let halted = false;
       let quotaBlocked = false;
+      let settled = false;
+      let aborted = false;
+      let roundId: string | null = null;
+      let lastMessageId: string | null = null;
+      let cutMessageId: string | null = null;
       try {
         for await (const event of port.startRound({
           conversationId,
@@ -120,76 +191,50 @@ export function useGroupRound({
           ...(mentionSageId === undefined ? {} : { mentionSageId }),
           signal: controller.signal,
         })) {
-          if (event.type === 'seats') {
-            setState((current) =>
-              current.phase === 'idle'
-                ? current
-                : {
-                    ...current,
-                    phase: 'streaming',
-                    seats: event.seats,
-                    turns: event.seats.map((seat) => ({
-                      seat: seat.seat,
-                      sageId: seat.sageId,
-                      messageId: null,
-                      text: '',
-                      status: 'thinking',
-                    })),
-                  },
-            );
-          }
-          if (event.type === 'seat_start') {
-            setState((current) =>
-              current.phase === 'idle'
-                ? current
-                : {
-                    ...current,
-                    turns: current.turns.map((turn) =>
-                      turn.seat === event.seat
-                        ? { ...turn, messageId: event.messageId, status: 'speaking' }
-                        : turn,
-                    ),
-                  },
-            );
-          }
-          if (event.type === 'delta') {
-            setState((current) =>
-              current.phase === 'idle'
-                ? current
-                : {
-                    ...current,
-                    turns: current.turns.map((turn) =>
-                      turn.messageId === event.messageId
-                        ? { ...turn, text: turn.text + event.text, status: 'speaking' }
-                        : turn,
-                    ),
-                  },
-            );
+          if (event.type === 'ack') roundId = event.roundId;
+          if (event.type === 'seat_start' || event.type === 'delta') {
+            lastMessageId = event.messageId;
           }
           if (event.type === 'seat_done') {
-            setState((current) =>
-              current.phase === 'idle'
-                ? current
-                : {
-                    ...current,
-                    turns: current.turns.map((turn) =>
-                      turn.messageId === event.messageId ? { ...turn, status: event.status } : turn,
-                    ),
-                  },
-            );
+            lastMessageId = event.messageId;
+            if (event.status === 'cut') cutMessageId = event.messageId;
           }
-          if (event.type === 'round_settled' && event.status === 'halted') {
-            halted = true;
+          if (event.type === 'round_settled') {
+            settled = true;
+            if (event.status === 'halted') halted = true;
           }
           if (event.type === 'error') {
             failure = { code: event.code, message: event.message, topic: text };
           }
+          apply(event);
         }
       } catch (error) {
         if (error instanceof ConversationError && error.code === 'quota-insufficient') {
           quotaBlocked = true;
-        } else if (!isAbortError(error)) {
+        } else if (isAbortError(error)) {
+          aborted = true;
+        } else {
           failure = turnFailure(error, text);
+        }
+      }
+
+      // 断流停在原处：轮仍暂停，余下座位不自动开跑，等使用者选两个出口。
+      if (!settled && roundId !== null && (cutMessageId !== null || aborted)) {
+        const pausedMessageId = cutMessageId ?? lastMessageId;
+        if (pausedMessageId !== null) {
+          setState((current) => ({
+            ...current,
+            phase: 'paused',
+            roundId,
+            pausedMessageId,
+            failure: null,
+            turns: current.turns.map((turn) =>
+              turn.messageId === pausedMessageId ? { ...turn, status: 'cut' } : turn,
+            ),
+          }));
+          controllerRef.current = null;
+          sendingRef.current = false;
+          return;
         }
       }
 
@@ -207,7 +252,86 @@ export function useGroupRound({
       // 余额不足：该位中断或服务端没建轮，只提示补额。
       if (halted || quotaBlocked) onQuotaExhausted?.();
     },
-    [conversationId, onQuotaExhausted, onSettled, port, seats],
+    [apply, conversationId, onQuotaExhausted, onSettled, port, seats],
+  );
+
+  const runContinue = useCallback(
+    async (action: ContinueAction) => {
+      if (sendingRef.current || state.phase !== 'paused' || state.roundId === null) return;
+      if (action === 'retry' && state.pausedMessageId === null) return;
+      const roundId = state.roundId;
+      const targetMessageId = state.pausedMessageId;
+      sendingRef.current = true;
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      setState((current) => ({
+        ...current,
+        phase: 'streaming',
+        pausedMessageId: null,
+        failure: null,
+      }));
+
+      let failure: GroupRoundFailure | null = null;
+      let settled = false;
+      let aborted = false;
+      let cutMessageId: string | null = null;
+      let lastMessageId: string | null = null;
+      try {
+        for await (const event of port.continueRound({
+          roundId,
+          action,
+          signal: controller.signal,
+          ...(action === 'retry' && targetMessageId !== null
+            ? { messageId: targetMessageId }
+            : {}),
+        })) {
+          if (event.type === 'seat_start' || event.type === 'delta') {
+            lastMessageId = event.messageId;
+          }
+          if (event.type === 'seat_done') {
+            lastMessageId = event.messageId;
+            if (event.status === 'cut') cutMessageId = event.messageId;
+          }
+          if (event.type === 'round_settled') settled = true;
+          if (event.type === 'error') {
+            failure = { code: event.code, message: event.message, topic: state.topic };
+          }
+          apply(event);
+        }
+      } catch (error) {
+        if (isAbortError(error)) {
+          aborted = true;
+        } else {
+          failure = turnFailure(error, state.topic);
+        }
+      }
+
+      // 续写或接续再次断流：仍停在暂停态，两个出口重新出现。
+      if (!settled && (cutMessageId !== null || aborted)) {
+        const pausedMessageId = cutMessageId ?? lastMessageId ?? targetMessageId;
+        setState((current) => ({
+          ...current,
+          phase: 'paused',
+          pausedMessageId,
+          failure: null,
+        }));
+        controllerRef.current = null;
+        sendingRef.current = false;
+        return;
+      }
+
+      await delay(120);
+      await onSettled();
+      controllerRef.current = null;
+      sendingRef.current = false;
+      if (failure !== null) {
+        const shown = failure;
+        setState((current) => ({ ...current, phase: 'idle', failure: shown }));
+        return;
+      }
+      setState(idleState);
+    },
+    [apply, onSettled, port, state.phase, state.pausedMessageId, state.roundId, state.topic],
   );
 
   const retry = useCallback(() => {
@@ -217,9 +341,12 @@ export function useGroupRound({
     void send(topic);
   }, [send, state.failure]);
 
+  const retrySeat = useCallback(() => runContinue('retry'), [runContinue]);
+  const nextSeat = useCallback(() => runContinue('next'), [runContinue]);
+
   const stop = useCallback(() => {
     controllerRef.current?.abort();
   }, []);
 
-  return { state, send, retry, stop };
+  return { state, send, retry, retrySeat, nextSeat, stop };
 }

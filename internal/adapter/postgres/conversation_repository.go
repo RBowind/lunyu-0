@@ -130,6 +130,30 @@ func (r *ConversationRepository) GetMessage(ctx context.Context, messageID strin
 	return item, true, nil
 }
 
+// ListRoundMessages 按座位与序号读取一轮里的全部消息。
+func (r *ConversationRepository) ListRoundMessages(ctx context.Context, roundID string) ([]conversation.Message, error) {
+	rows, err := r.pool.Query(ctx,
+		"select "+messageColumns+" from messages where round_id = $1 order by seq", roundID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list round messages: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]conversation.Message, 0, conversation.MaxSeats+1)
+	for rows.Next() {
+		item, err := scanMessage(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan round message: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate round messages: %w", err)
+	}
+	return items, nil
+}
+
 // HasGeneratingRound 报告会话里是否已有生成中的轮。
 func (r *ConversationRepository) HasGeneratingRound(ctx context.Context, conversationID string) (bool, error) {
 	var exists bool
@@ -261,10 +285,14 @@ func (r *ConversationRepository) ResumeRound(ctx context.Context, roundID, messa
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
-	if _, err := tx.Exec(ctx,
-		"update rounds set status = 'generating', updated_at = $2 where id = $1", roundID, at,
-	); err != nil {
+	result, err := tx.Exec(ctx,
+		"update rounds set status = 'generating', updated_at = $2 where id = $1 and status = 'paused'", roundID, at,
+	)
+	if err != nil {
 		return fmt.Errorf("resume round: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return app.ErrRoundNotPaused
 	}
 	if _, err := tx.Exec(ctx,
 		"update messages set status = 'speaking' where id = $1", messageID,
@@ -273,6 +301,21 @@ func (r *ConversationRepository) ResumeRound(ctx context.Context, roundID, messa
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit resume round: %w", err)
+	}
+	return nil
+}
+
+// ReopenRound 把暂停的轮置回生成中，不改动任何应答；「让下一位接着」用它占住本轮。
+func (r *ConversationRepository) ReopenRound(ctx context.Context, roundID string, at time.Time) error {
+	result, err := r.pool.Exec(ctx,
+		"update rounds set status = 'generating', updated_at = $2 where id = $1 and status = 'paused'",
+		roundID, at,
+	)
+	if err != nil {
+		return fmt.Errorf("reopen round: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return app.ErrRoundNotPaused
 	}
 	return nil
 }
@@ -320,13 +363,42 @@ func (r *ConversationRepository) SettleRound(ctx context.Context, roundID string
 	return nil
 }
 
-// PauseRound 把一轮停在暂停态，等待使用者选择。
-func (r *ConversationRepository) PauseRound(ctx context.Context, roundID string, at time.Time) error {
+// PauseRound 把一轮停在暂停态并记下已经计费的条数，等待使用者选择。
+func (r *ConversationRepository) PauseRound(ctx context.Context, roundID string, chargedCount int, at time.Time) error {
 	_, err := r.pool.Exec(ctx,
-		"update rounds set status = 'paused', updated_at = $2 where id = $1", roundID, at,
+		"update rounds set status = 'paused', charged_count = $2, updated_at = $3 where id = $1",
+		roundID, chargedCount, at,
 	)
 	if err != nil {
 		return fmt.Errorf("pause round: %w", err)
+	}
+	return nil
+}
+
+// HaltPausedRounds 把会话里暂停的轮提前终止，已写正文保留；没轮到与正在写的占位定稿为中断。
+func (r *ConversationRepository) HaltPausedRounds(ctx context.Context, conversationID string, at time.Time) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin halt paused rounds: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	if _, err := tx.Exec(ctx,
+		"update messages set status = 'cut' where status in ('thinking', 'speaking') and round_id in ("+
+			"select id from rounds where conversation_id = $1 and status = 'paused')",
+		conversationID,
+	); err != nil {
+		return fmt.Errorf("cut unfinished messages: %w", err)
+	}
+	if _, err := tx.Exec(ctx,
+		"update rounds set status = 'halted', settled_at = $2, updated_at = $2 "+
+			"where conversation_id = $1 and status = 'paused'",
+		conversationID, at,
+	); err != nil {
+		return fmt.Errorf("halt paused rounds: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit halt paused rounds: %w", err)
 	}
 	return nil
 }

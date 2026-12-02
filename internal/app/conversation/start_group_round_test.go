@@ -249,4 +249,46 @@ var _ = Describe("开一轮群聊", func() {
 		Expect(repository.groupRoundCalls).To(BeZero())
 		Expect(sink.acks).To(BeEmpty())
 	})
+
+	It("中断时把已计费条数写进暂停轮", func() {
+		generator.chunks = []app.Delta{{Text: "答"}, {Err: errors.New("upstream cut")}}
+
+		Expect(use.Execute(context.Background(), input, sink)).To(Succeed())
+
+		Expect(repository.paused).To(HaveLen(1))
+		Expect(repository.pausedCharged).To(Equal([]int{1}))
+		roundID := repository.createdRounds[0].ID
+		Expect(repository.roundStates[roundID].ChargedCount).To(Equal(1))
+	})
+
+	It("另起话题前把暂停轮提前终止，已写内容保留", func() {
+		repository.roundStates["round-old"] = conversation.Round{
+			ID: "round-old", ConversationID: "conv-group", Seq: 1, RequestID: "req-old",
+			Trigger: conversation.TriggerQuestion, UserInput: "上一问",
+			Status: conversation.RoundPaused, ChargedCount: 1,
+			CreatedAt: testNow, UpdatedAt: testNow,
+		}
+		sageID := 4
+		seat := 2
+		repository.storedMessages["old-reply"] = conversation.Message{
+			ID: "old-reply", ConversationID: "conv-group", RoundID: "round-old", Seq: 2,
+			Role: conversation.RoleSage, SageID: &sageID, SeatOrder: &seat,
+			Content: "旧的话", Status: conversation.MessageCut, CreatedAt: testNow,
+		}
+		repository.storedMessages["old-thinking"] = conversation.Message{
+			ID: "old-thinking", ConversationID: "conv-group", RoundID: "round-old", Seq: 3,
+			Role: conversation.RoleSage, SageID: &sageID, SeatOrder: &seat,
+			Status: conversation.MessageThinking, CreatedAt: testNow,
+		}
+
+		Expect(use.Execute(context.Background(), input, sink)).To(Succeed())
+
+		Expect(repository.halted).To(Equal([]string{"round-old"}))
+		Expect(repository.roundStates["round-old"].Status).To(Equal(conversation.RoundHalted))
+		Expect(repository.storedMessages["old-reply"].Content).To(Equal("旧的话"))
+		Expect(repository.storedMessages["old-reply"].Status).To(Equal(conversation.MessageCut))
+		Expect(repository.storedMessages["old-thinking"].Status).To(Equal(conversation.MessageCut))
+		Expect(repository.groupRoundCalls).To(Equal(1))
+		Expect(sink.acks).To(HaveLen(1))
+	})
 })

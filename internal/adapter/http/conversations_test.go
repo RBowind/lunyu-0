@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -23,22 +24,25 @@ import (
 )
 
 type fakeStore struct {
-	mu            sync.Mutex
-	conversations map[string]conversation.Conversation
-	latest        conversation.Conversation
-	latestFound   bool
-	roundsByKey   map[string]conversation.Round
-	generating    map[string]string
-	rounds        map[string]conversation.Round
-	messages      map[string]conversation.Message
-	messageOrder  []string
-	list          []conversation.Message
-	listCalls     int
-	finalized     map[string]conversation.MessageStatus
-	paused        []string
-	settled       map[string]conversation.RoundStatus
-	charged       map[string]int
-	resumed       []string
+	mu               sync.Mutex
+	conversations    map[string]conversation.Conversation
+	latest           conversation.Conversation
+	latestFound      bool
+	roundsByKey      map[string]conversation.Round
+	generating       map[string]string
+	rounds           map[string]conversation.Round
+	messages         map[string]conversation.Message
+	messageOrder     []string
+	list             []conversation.Message
+	listCalls        int
+	finalized        map[string]conversation.MessageStatus
+	paused           []string
+	pausedCharged    []int
+	reopened         []string
+	halted           []string
+	settled          map[string]conversation.RoundStatus
+	charged          map[string]int
+	resumed          []string
 	latestRound      conversation.Round
 	latestRoundFound bool
 }
@@ -216,13 +220,61 @@ func (s *fakeStore) SettleRound(_ context.Context, roundID string, status conver
 	return nil
 }
 
-func (s *fakeStore) PauseRound(_ context.Context, roundID string, _ time.Time) error {
+func (s *fakeStore) PauseRound(_ context.Context, roundID string, chargedCount int, _ time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	round := s.rounds[roundID]
+	round.Status = conversation.RoundPaused
+	round.ChargedCount = chargedCount
+	s.rounds[roundID] = round
 	delete(s.generating, round.ConversationID)
 	s.paused = append(s.paused, roundID)
+	s.pausedCharged = append(s.pausedCharged, chargedCount)
 	return nil
+}
+
+func (s *fakeStore) ReopenRound(_ context.Context, roundID string, _ time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	round := s.rounds[roundID]
+	round.Status = conversation.RoundGenerating
+	s.rounds[roundID] = round
+	s.reopened = append(s.reopened, roundID)
+	return nil
+}
+
+func (s *fakeStore) HaltPausedRounds(_ context.Context, conversationID string, _ time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, round := range s.rounds {
+		if round.ConversationID != conversationID || round.Status != conversation.RoundPaused {
+			continue
+		}
+		round.Status = conversation.RoundHalted
+		s.rounds[id] = round
+		s.halted = append(s.halted, id)
+		for messageID, message := range s.messages {
+			if message.RoundID == id &&
+				(message.Status == conversation.MessageThinking || message.Status == conversation.MessageSpeaking) {
+				message.Status = conversation.MessageCut
+				s.messages[messageID] = message
+			}
+		}
+	}
+	return nil
+}
+
+func (s *fakeStore) ListRoundMessages(_ context.Context, roundID string) ([]conversation.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	items := make([]conversation.Message, 0, conversation.MaxSeats+1)
+	for _, message := range s.messages {
+		if message.RoundID == roundID {
+			items = append(items, message)
+		}
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].Seq < items[j].Seq })
+	return items, nil
 }
 
 func (s *fakeStore) ListMessages(_ context.Context, _ string, _ *int, _ int) ([]conversation.Message, error) {
@@ -914,25 +966,107 @@ var _ = Describe("会话接口", func() {
 		Expect(body.Code).To(Equal("MESSAGE_NOT_FOUND"))
 	})
 
-	It("群聊续轮返回 400 UNSUPPORTED_REQUEST", func() {
+	seedPausedGroup := func() {
 		store.conversations["conv-1"] = conversation.Conversation{
 			ID: "conv-1", Kind: conversation.KindGroup,
 			OwnerType: conversation.OwnerAccount, OwnerKey: "demo", Seats: []int{3, 5, 7},
 		}
+		at := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 		store.rounds["round-1"] = conversation.Round{
-			ID: "round-1", ConversationID: "conv-1", Status: conversation.RoundPaused,
+			ID: "round-1", ConversationID: "conv-1", Seq: 1,
+			Trigger: conversation.TriggerQuestion, UserInput: "一个人怎样才算想清楚？",
+			Status: conversation.RoundPaused, ChargedCount: 1,
 		}
+		seed := func(id string, seq, sageID, seat int, content string, status conversation.MessageStatus, first *time.Time) {
+			sage := sageID
+			order := seat
+			store.messages[id] = conversation.Message{
+				ID: id, ConversationID: "conv-1", RoundID: "round-1", Seq: seq,
+				Role: conversation.RoleSage, SageID: &sage, SeatOrder: &order,
+				Content: content, Status: status, FirstTextAt: first,
+			}
+		}
+		seed("reply-1", 2, 3, 1, "仁者爱人。", conversation.MessageDone, &at)
+		seed("reply-2", 3, 5, 2, "道可", conversation.MessageCut, &at)
+		seed("reply-3", 4, 7, 3, "", conversation.MessageThinking, nil)
+	}
+
+	It("群聊重试续写同一条并按座位顺序跑完余下座位", func() {
+		seedPausedGroup()
+		before := len(store.messageOrder)
+
+		response, err := postJSON(api.URL+"/api/v1/rounds/round-1/continue",
+			`{"action":"retry","messageId":"reply-2"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusOK))
+		events, err := readSSE(response)
+		Expect(err).NotTo(HaveOccurred())
+
+		var starts []map[string]any
+		var dones []map[string]any
+		var settled map[string]any
+		for _, event := range events {
+			switch event.Name {
+			case "seat_start":
+				starts = append(starts, event.Data)
+			case "seat_done":
+				dones = append(dones, event.Data)
+			case "round_settled":
+				settled = event.Data
+			}
+		}
+		Expect(starts).To(HaveLen(2))
+		Expect(starts[0]["messageId"]).To(Equal("reply-2"))
+		Expect(starts[0]["seat"]).To(BeNumerically("==", 2))
+		Expect(starts[0]["sageId"]).To(BeNumerically("==", 5))
+		Expect(starts[1]["messageId"]).To(Equal("reply-3"))
+		Expect(starts[1]["seat"]).To(BeNumerically("==", 3))
+		Expect(dones).To(HaveLen(2))
+		Expect(dones[0]["status"]).To(Equal("done"))
+		Expect(dones[1]["status"]).To(Equal("done"))
+		Expect(settled["status"]).To(Equal("settled"))
+		Expect(settled["chargedCount"]).To(BeNumerically("==", 2))
+		Expect(store.resumed).To(Equal([]string{"round-1"}))
+		Expect(store.settled["round-1"]).To(Equal(conversation.RoundSettled))
+		Expect(len(store.messageOrder)).To(Equal(before))
+		Expect(store.snapshotMessage("reply-2").Status).To(Equal(conversation.MessageDone))
+		Expect(store.snapshotMessage("reply-3").Status).To(Equal(conversation.MessageDone))
+	})
+
+	It("群聊让下一位接着只跑余下座位并结清", func() {
+		seedPausedGroup()
+		before := len(store.messageOrder)
 
 		response, err := postJSON(api.URL+"/api/v1/rounds/round-1/continue", `{"action":"next"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
 		defer response.Body.Close()
 
-		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
-		var body struct {
-			Code string `json:"code"`
+		Expect(response.StatusCode).To(Equal(http.StatusOK))
+		events, err := readSSE(response)
+		Expect(err).NotTo(HaveOccurred())
+
+		var starts []map[string]any
+		var settled map[string]any
+		for _, event := range events {
+			switch event.Name {
+			case "seat_start":
+				starts = append(starts, event.Data)
+			case "round_settled":
+				settled = event.Data
+			}
 		}
-		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
-		Expect(body.Code).To(Equal("UNSUPPORTED_REQUEST"))
+		Expect(starts).To(HaveLen(1))
+		Expect(starts[0]["messageId"]).To(Equal("reply-3"))
+		Expect(settled["status"]).To(Equal("settled"))
+		Expect(settled["chargedCount"]).To(BeNumerically("==", 2))
+		Expect(store.reopened).To(Equal([]string{"round-1"}))
+		Expect(store.resumed).To(BeEmpty())
+		message := store.snapshotMessage("reply-2")
+		Expect(message.Status).To(Equal(conversation.MessageCut))
+		Expect(message.Content).To(Equal("道可"))
+		Expect(len(store.messageOrder)).To(Equal(before))
 	})
 
 	It("使用者断开事件流后服务端定稿为中断并暂停", func() {

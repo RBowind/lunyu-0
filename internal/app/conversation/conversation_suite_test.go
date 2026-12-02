@@ -3,6 +3,7 @@ package conversation_test
 import (
 	"context"
 	"net/netip"
+	"sort"
 	"testing"
 	"time"
 
@@ -39,6 +40,9 @@ type fakeRepository struct {
 	finalized         map[string]conversation.MessageStatus
 	settled           *settledCall
 	paused            []string
+	pausedCharged     []int
+	reopened          []string
+	halted            []string
 	speaking          map[string]time.Time
 	groupRoundCalls   int
 	createdGroupSeats [][]int
@@ -177,12 +181,51 @@ func (f *fakeRepository) SettleRound(_ context.Context, roundID string, status c
 	return nil
 }
 
-func (f *fakeRepository) PauseRound(_ context.Context, roundID string, _ time.Time) error {
+func (f *fakeRepository) PauseRound(_ context.Context, roundID string, chargedCount int, _ time.Time) error {
 	f.paused = append(f.paused, roundID)
+	f.pausedCharged = append(f.pausedCharged, chargedCount)
 	item := f.roundStates[roundID]
 	item.Status = conversation.RoundPaused
+	item.ChargedCount = chargedCount
 	f.roundStates[roundID] = item
 	return nil
+}
+
+func (f *fakeRepository) ReopenRound(_ context.Context, roundID string, _ time.Time) error {
+	f.reopened = append(f.reopened, roundID)
+	item := f.roundStates[roundID]
+	item.Status = conversation.RoundGenerating
+	f.roundStates[roundID] = item
+	return nil
+}
+
+func (f *fakeRepository) HaltPausedRounds(_ context.Context, conversationID string, _ time.Time) error {
+	for id, item := range f.roundStates {
+		if item.ConversationID == conversationID && item.Status == conversation.RoundPaused {
+			item.Status = conversation.RoundHalted
+			f.roundStates[id] = item
+			f.halted = append(f.halted, id)
+			for messageID, message := range f.storedMessages {
+				if message.RoundID == id &&
+					(message.Status == conversation.MessageThinking || message.Status == conversation.MessageSpeaking) {
+					message.Status = conversation.MessageCut
+					f.storedMessages[messageID] = message
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (f *fakeRepository) ListRoundMessages(_ context.Context, roundID string) ([]conversation.Message, error) {
+	items := make([]conversation.Message, 0, conversation.MaxSeats+1)
+	for _, message := range f.storedMessages {
+		if message.RoundID == roundID {
+			items = append(items, message)
+		}
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].Seq < items[j].Seq })
+	return items, nil
 }
 
 func (f *fakeRepository) GetRound(_ context.Context, roundID string) (conversation.Round, bool, error) {
