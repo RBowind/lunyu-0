@@ -47,6 +47,12 @@ const isTableRow = (s) => /^\s*\|/.test(s);
       if (TOPUP.test(t) && !TOPUP_OK.test(t)) hits.push(p + ":" + n + " " + t.trim().slice(0, 80));
     }
   }
+  // 种子里智者标题、思想、欢迎语与引导问题都会直接下发，按同一份术语表检查。
+  // 「微积分」是数学术语，只有单独的「积分」是禁用叫法。
+  const SEED_TERMS = /角色|人物|\bAI\b|\bbot\b|点数|(?<!微)积分|充值|用户/;
+  for (const { n, t } of lines("migrations/data/sages.json")) {
+    if (SEED_TERMS.test(t)) hits.push("migrations/data/sages.json:" + n + " " + t.trim().slice(0, 80));
+  }
   hits.length ? fail("术语", hits) : pass("术语");
 }
 
