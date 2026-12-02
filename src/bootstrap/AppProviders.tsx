@@ -6,6 +6,8 @@ import type { SageDirectoryPort } from '../contexts/catalog/app/directory';
 import { SageDirectoryProvider } from '../contexts/catalog/ui/sageDirectoryProvider';
 import type { ConversationPort } from '../contexts/conversation/app/conversation';
 import { ConversationProvider } from '../contexts/conversation/ui';
+import type { TopUpPort } from '../contexts/wallet/app/topup';
+import { WalletProvider } from '../contexts/wallet/ui';
 
 export function AppProviders({
   queryClient,
@@ -15,6 +17,7 @@ export function AppProviders({
   loginPort,
   claimPort,
   guestId,
+  topUpPort,
   children,
 }: {
   queryClient: QueryClient;
@@ -24,15 +27,18 @@ export function AppProviders({
   loginPort: LoginPort;
   claimPort: GuestClaimPort;
   guestId: () => string;
+  topUpPort: TopUpPort;
   children: ReactNode;
 }) {
   return (
     <QueryClientProvider client={queryClient}>
       <SageDirectoryProvider port={directoryPort}>
         <ConversationProvider port={conversationPort}>
-          <AccountProvider me={mePort} login={loginPort} claim={claimPort} guestId={guestId}>
-            {children}
-          </AccountProvider>
+          <WalletProvider port={topUpPort}>
+            <AccountProvider me={mePort} login={loginPort} claim={claimPort} guestId={guestId}>
+              {children}
+            </AccountProvider>
+          </WalletProvider>
         </ConversationProvider>
       </SageDirectoryProvider>
     </QueryClientProvider>

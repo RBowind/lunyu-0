@@ -10,6 +10,7 @@ import type { SeatAssignment } from '../domain/streamEvent';
 import { ConversationAppBar } from './ConversationAppBar';
 import { useConversationMessages } from './useConversation';
 import { QuotaComposer, QuotaDialog } from './QuotaDialog';
+import { TopUpDrawer } from '../../wallet/ui';
 import { useGroupRound, type GroupTurn } from './useGroupRound';
 
 const COMPOSER_PLACEHOLDER = '追问，或 @ 一位智者';
@@ -205,6 +206,7 @@ export function GroupChatPage() {
   }, [refetchMessages, refreshViewer]);
 
   const [quotaExhausted, setQuotaExhausted] = useState(false);
+  const [topUpOpen, setTopUpOpen] = useState(false);
   const onQuotaExhausted = useCallback(() => {
     setQuotaExhausted(true);
   }, []);
@@ -393,9 +395,13 @@ export function GroupChatPage() {
   const canCompose =
     failure === null && !matching && seats !== null && seats.length > 0;
 
-  // 余额不足一条时输入位转虚线，主行动变补额；补额抽屉归议题 16。
+  // 余额不足一条时输入位转虚线，主行动变补额。
   const composer = quotaInsufficient ? (
-    <QuotaComposer />
+    <QuotaComposer
+      onTopUp={() => {
+        setTopUpOpen(true);
+      }}
+    />
   ) : (
     <div className="ly-composer">
       <div className="ly-composer__row">
@@ -448,8 +454,19 @@ export function GroupChatPage() {
       {quotaExhausted ? (
         <QuotaDialog
           kind="group"
+          onTopUp={() => {
+            setQuotaExhausted(false);
+            setTopUpOpen(true);
+          }}
           onClose={() => {
             setQuotaExhausted(false);
+          }}
+        />
+      ) : null}
+      {topUpOpen ? (
+        <TopUpDrawer
+          onClose={() => {
+            setTopUpOpen(false);
           }}
         />
       ) : null}

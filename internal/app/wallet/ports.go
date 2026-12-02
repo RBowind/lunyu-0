@@ -4,6 +4,8 @@ package wallet
 import (
 	"context"
 	"time"
+
+	"lunyu/internal/domain/code"
 )
 
 // ChargeStatus 说明一次首字计费的结果。
@@ -30,4 +32,28 @@ type Repository interface {
 	Balance(ctx context.Context, accountRef string) (int64, error)
 	// Charge 为一条应答写扣费流水并条件扣减余额；余额不足时不写流水，也不把余额扣成负数。
 	Charge(ctx context.Context, accountRef, roundID, messageID string, at time.Time) (ChargeResult, error)
+}
+
+// RedeemResult 是一次兑换的结果：入账额度、入账后的余额与码种。
+type RedeemResult struct {
+	AmountFish  int64
+	BalanceFish int64
+	Kind        code.Kind
+}
+
+// CodeRepository 是补额码的存储端口：兑换记录、流水与余额只在它的一条事务里一起写。
+type CodeRepository interface {
+	// Redeem 校验码并在一条事务里写兑换记录、入账流水与余额；
+	// 唯一约束冲突表示码已用过，作废或不存在的码按码无效返回。
+	Redeem(ctx context.Context, accountID, normalizedCode string, at time.Time) (RedeemResult, error)
+}
+
+// AccountEnsurer 按账号标识取账号，没有则开户，返回账号标识。
+type AccountEnsurer interface {
+	Ensure(ctx context.Context, accountRef string) (accountID string, err error)
+}
+
+// Clock 返回业务时间的唯一来源。
+type Clock interface {
+	Now() time.Time
 }

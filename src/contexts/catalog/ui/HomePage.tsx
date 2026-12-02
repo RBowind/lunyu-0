@@ -9,6 +9,7 @@ import { RoundTableCard } from './RoundTableCard';
 import { ROUNDTABLE_SEAT_IDS } from './roundtableSeats';
 import { SageWall } from './SageWall';
 import { useSageDirectory } from './useSageDirectory';
+import { TopUpDrawer } from '../../wallet/ui';
 
 const WALL_FIRST_SCREEN = 12;
 const FIRST_SCREEN_SKELETONS = 9;
@@ -57,6 +58,7 @@ export function HomePage() {
   const directory = useSageDirectory();
   const [expanded, setExpanded] = useState(false);
   const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
+  const [topUpOpen, setTopUpOpen] = useState(false);
 
   useEffect(() => {
     if (notice === null) return;
@@ -86,7 +88,10 @@ export function HomePage() {
   };
 
   const openCompose = () => {
-    if (quotaInsufficient) return;
+    if (quotaInsufficient) {
+      setTopUpOpen(true);
+      return;
+    }
     void navigate('/group/new');
   };
 
@@ -104,7 +109,6 @@ export function HomePage() {
             <p className="ly-home__lede">43 位智者。一对一深聊用来想清楚，多智者同桌用来看全面。</p>
           </section>
 
-          {/* 鱼元不足时点输入位打开补额抽屉属于额度议题；这里不改动那条路径。 */}
           <button
             className={quotaInsufficient ? 'ly-ask is-dashed' : 'ly-ask'}
             type="button"
@@ -221,6 +225,13 @@ export function HomePage() {
           {notice.text}
         </div>
       )}
+      {topUpOpen ? (
+        <TopUpDrawer
+          onClose={() => {
+            setTopUpOpen(false);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

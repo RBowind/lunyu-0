@@ -11,6 +11,7 @@ import (
 
 	accountapp "lunyu/internal/app/account"
 	walletapp "lunyu/internal/app/wallet"
+	"lunyu/internal/domain/code"
 	"lunyu/internal/domain/wallet"
 )
 
@@ -160,4 +161,99 @@ func grantInitial(ctx context.Context, tx pgx.Tx, accountID string, at time.Time
 		return fmt.Errorf("credit wallet: %w", err)
 	}
 	return nil
+}
+
+// Redeem 兑换补额码：码表取值、兑换记录、入账流水与余额都在同一条事务里。
+// 兑换记录的唯一约束冲突直接判为码已用过，不作先查后写。
+func (r *WalletRepository) Redeem(
+	ctx context.Context,
+	accountID, normalizedCode string,
+	at time.Time,
+) (walletapp.RedeemResult, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return walletapp.RedeemResult{}, fmt.Errorf("begin redeem: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	kind, amount, err := activeCode(ctx, tx, normalizedCode)
+	if err != nil {
+		return walletapp.RedeemResult{}, err
+	}
+
+	redemptionID := walletapp.NewID()
+	tag, err := tx.Exec(ctx,
+		"insert into code_redemptions (id, code_kind, code, account_id, amount_fish, created_at) "+
+			"values ($1, $2, $3, $4, $5, $6) on conflict do nothing",
+		redemptionID, string(kind), normalizedCode, accountID, amount, at,
+	)
+	if err != nil {
+		return walletapp.RedeemResult{}, fmt.Errorf("insert redemption: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return walletapp.RedeemResult{}, walletapp.ErrCodeUsed
+	}
+
+	entryKind := wallet.KindInvite
+	if kind == code.KindRedeem {
+		entryKind = wallet.KindRedeem
+	}
+	entry := wallet.Entry{
+		ID:             walletapp.NewID(),
+		AccountID:      accountID,
+		Kind:           entryKind,
+		AmountFish:     amount,
+		RefType:        wallet.RefCode,
+		RefID:          redemptionID,
+		IdempotencyKey: redemptionID,
+	}
+	if _, err := tx.Exec(ctx,
+		"insert into ledger_entries (id, account_id, kind, amount_fish, ref_type, ref_id, idempotency_key, created_at) "+
+			"values ($1, $2, $3, $4, $5, $6, $7, $8)",
+		entry.ID, entry.AccountID, string(entry.Kind), entry.AmountFish,
+		string(entry.RefType), entry.RefID, entry.IdempotencyKey, at,
+	); err != nil {
+		return walletapp.RedeemResult{}, fmt.Errorf("insert redemption entry: %w", err)
+	}
+
+	var balance int64
+	if err := tx.QueryRow(ctx,
+		"update wallets set balance_fish = balance_fish + $2, updated_at = $3 where account_id = $1 returning balance_fish",
+		accountID, amount, at,
+	).Scan(&balance); err != nil {
+		return walletapp.RedeemResult{}, fmt.Errorf("credit redeem wallet: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return walletapp.RedeemResult{}, fmt.Errorf("commit redeem: %w", err)
+	}
+	return walletapp.RedeemResult{AmountFish: int64(amount), BalanceFish: balance, Kind: kind}, nil
+}
+
+// activeCode 先查邀请码再查兑换码；作废或不存在都按码无效返回。
+func activeCode(ctx context.Context, tx pgx.Tx, normalizedCode string) (code.Kind, int, error) {
+	kind := code.KindInvite
+	var (
+		amount int
+		status string
+	)
+	err := tx.QueryRow(ctx,
+		"select amount_fish, status from invite_codes where code = $1", normalizedCode,
+	).Scan(&amount, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		kind = code.KindRedeem
+		err = tx.QueryRow(ctx,
+			"select amount_fish, status from redeem_codes where code = $1", normalizedCode,
+		).Scan(&amount, &status)
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", 0, walletapp.ErrCodeInvalid
+	}
+	if err != nil {
+		return "", 0, fmt.Errorf("read code: %w", err)
+	}
+	if status != code.StatusActive {
+		return "", 0, walletapp.ErrCodeInvalid
+	}
+	return kind, amount, nil
 }
