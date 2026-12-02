@@ -345,6 +345,60 @@ type settledEvent struct {
 	roundID      string
 	status       conversation.RoundStatus
 	chargedCount int
+	balanceFish  *int64
+}
+
+type billingChargeCall struct {
+	accountRef string
+	roundID    string
+	messageID  string
+	at         time.Time
+}
+
+// fakeBilling 按应答记一条 40；failAt 指定第几次计费判为余额不足。
+type fakeBilling struct {
+	affordable     bool
+	affordableErr  error
+	affordableKeys []string
+	balance        int64
+	balanceErr     error
+	balanceCalls   []string
+	chargeErr      error
+	failAt         int
+	charges        []billingChargeCall
+}
+
+func newFakeBilling() *fakeBilling {
+	return &fakeBilling{affordable: true, balance: 10_000}
+}
+
+func (f *fakeBilling) CanAfford(_ context.Context, accountRef string) (bool, error) {
+	f.affordableKeys = append(f.affordableKeys, accountRef)
+	if f.affordableErr != nil {
+		return false, f.affordableErr
+	}
+	return f.affordable, nil
+}
+
+func (f *fakeBilling) ChargeAnswer(_ context.Context, accountRef, roundID, messageID string, at time.Time) (bool, error) {
+	f.charges = append(f.charges, billingChargeCall{accountRef: accountRef, roundID: roundID, messageID: messageID, at: at})
+	if f.chargeErr != nil {
+		return false, f.chargeErr
+	}
+	if f.failAt > 0 && len(f.charges) == f.failAt {
+		f.balance = 20
+		return false, nil
+	}
+	f.balance -= 40
+	return true, nil
+}
+
+func (f *fakeBilling) Balance(_ context.Context, accountRef string) (int64, error) {
+	f.balanceCalls = append(f.balanceCalls, accountRef)
+	if f.balanceErr != nil {
+		return 0, f.balanceErr
+	}
+	return f.balance, nil
 }
 
 type failureCall struct {
@@ -387,8 +441,8 @@ func (e *eventRecorder) SeatDone(messageID string, status conversation.MessageSt
 	return nil
 }
 
-func (e *eventRecorder) RoundSettled(roundID string, status conversation.RoundStatus, chargedCount int) error {
-	e.settled = append(e.settled, settledEvent{roundID: roundID, status: status, chargedCount: chargedCount})
+func (e *eventRecorder) RoundSettled(roundID string, status conversation.RoundStatus, chargedCount int, balanceFish *int64) error {
+	e.settled = append(e.settled, settledEvent{roundID: roundID, status: status, chargedCount: chargedCount, balanceFish: balanceFish})
 	e.sequence = append(e.sequence, "round_settled")
 	return nil
 }

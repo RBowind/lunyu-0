@@ -46,3 +46,29 @@ type Wallet struct {
 func InitialGrantKey(accountID string) string {
 	return accountID + "|grant_initial"
 }
+
+// AnswerChargeFish 是一条智者应答的计费额。
+const AnswerChargeFish = 40
+
+// CanAfford 报告余额够不够一条应答。
+func CanAfford(balanceFish int64) bool {
+	return balanceFish >= AnswerChargeFish
+}
+
+// ChargeEntry 拼出一条首字计费流水：挂在该轮上，金额为一条应答的负值。
+func ChargeEntry(id, accountID, roundID, messageID string) Entry {
+	return Entry{
+		ID:             id,
+		AccountID:      accountID,
+		Kind:           KindCharge,
+		AmountFish:     -AnswerChargeFish,
+		RefType:        RefRound,
+		RefID:          roundID,
+		IdempotencyKey: ChargeKey(messageID),
+	}
+}
+
+// ChargeKey 是一条应答的计费键：取应答消息标识，同一条应答重复请求不重复计费。
+func ChargeKey(messageID string) string {
+	return messageID
+}

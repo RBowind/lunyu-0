@@ -2,14 +2,133 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	accountapp "lunyu/internal/app/account"
+	walletapp "lunyu/internal/app/wallet"
 	"lunyu/internal/domain/wallet"
 )
+
+// WalletRepository 是钱包上下文的存储实现：扣费流水与余额只在它的扣费事务里一起写。
+type WalletRepository struct {
+	pool *pgxpool.Pool
+}
+
+// NewWalletRepository 装配钱包仓储。
+func NewWalletRepository(pool *pgxpool.Pool) *WalletRepository {
+	return &WalletRepository{pool: pool}
+}
+
+// Balance 读账号当前余额；没有余额行的账号按零处理。
+func (r *WalletRepository) Balance(ctx context.Context, accountRef string) (int64, error) {
+	var balance int64
+	err := r.pool.QueryRow(ctx,
+		"select w.balance_fish from wallets w join accounts a on a.id = w.account_id where a.account_ref = $1",
+		accountRef,
+	).Scan(&balance)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("read balance: %w", err)
+	}
+	return balance, nil
+}
+
+// Charge 为一条应答写扣费流水，并用带条件的更新扣减余额：同一应答靠计费键去重，
+// 余额不足这一条时不写流水，余额也不会被扣成负数。
+func (r *WalletRepository) Charge(
+	ctx context.Context,
+	accountRef, roundID, messageID string,
+	at time.Time,
+) (walletapp.ChargeResult, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return walletapp.ChargeResult{}, fmt.Errorf("begin charge: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	accountID, found, err := accountIDByRef(ctx, tx, accountRef)
+	if err != nil {
+		return walletapp.ChargeResult{}, err
+	}
+	if !found {
+		return walletapp.ChargeResult{Status: walletapp.ChargeInsufficient}, nil
+	}
+
+	entry := wallet.ChargeEntry(walletapp.NewID(), accountID, roundID, messageID)
+	tag, err := tx.Exec(ctx,
+		"insert into ledger_entries (id, account_id, kind, amount_fish, ref_type, ref_id, idempotency_key, created_at) "+
+			"values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict (idempotency_key) do nothing",
+		entry.ID, entry.AccountID, string(entry.Kind), entry.AmountFish,
+		string(entry.RefType), entry.RefID, entry.IdempotencyKey, at,
+	)
+	if err != nil {
+		return walletapp.ChargeResult{}, fmt.Errorf("insert charge: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		// 这条应答已经计过费：只把当前余额带回去，不再扣。
+		balance, err := balanceInTx(ctx, tx, accountID)
+		if err != nil {
+			return walletapp.ChargeResult{}, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return walletapp.ChargeResult{}, fmt.Errorf("commit repeated charge: %w", err)
+		}
+		return walletapp.ChargeResult{Status: walletapp.ChargeRepeated, BalanceFish: balance}, nil
+	}
+
+	var balance int64
+	err = tx.QueryRow(ctx,
+		"update wallets set balance_fish = balance_fish - $2, updated_at = $3 "+
+			"where account_id = $1 and balance_fish >= $2 returning balance_fish",
+		accountID, wallet.AnswerChargeFish, at,
+	).Scan(&balance)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// 余额不足：事务回滚，刚写的流水一并撤掉。
+		balance, err := balanceInTx(ctx, tx, accountID)
+		if err != nil {
+			return walletapp.ChargeResult{}, err
+		}
+		return walletapp.ChargeResult{Status: walletapp.ChargeInsufficient, BalanceFish: balance}, nil
+	}
+	if err != nil {
+		return walletapp.ChargeResult{}, fmt.Errorf("debit wallet: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return walletapp.ChargeResult{}, fmt.Errorf("commit charge: %w", err)
+	}
+	return walletapp.ChargeResult{Status: walletapp.ChargeApplied, BalanceFish: balance}, nil
+}
+
+func accountIDByRef(ctx context.Context, tx pgx.Tx, accountRef string) (string, bool, error) {
+	var accountID string
+	err := tx.QueryRow(ctx, "select id from accounts where account_ref = $1", accountRef).Scan(&accountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("find account: %w", err)
+	}
+	return accountID, true, nil
+}
+
+func balanceInTx(ctx context.Context, tx pgx.Tx, accountID string) (int64, error) {
+	var balance int64
+	err := tx.QueryRow(ctx, "select coalesce(balance_fish, 0) from wallets where account_id = $1", accountID).Scan(&balance)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("read balance: %w", err)
+	}
+	return balance, nil
+}
 
 // grantInitial 是钱包上下文唯一的开户入账路径，只由开户事务调用：先备好余额行，
 // 再写计费键唯一的流水，只有流水真的写下时才把余额加上去。

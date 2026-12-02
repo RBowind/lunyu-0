@@ -107,6 +107,16 @@ type RoundQuota interface {
 	Consume(ctx context.Context, target conversation.Conversation, ip netip.Addr) error
 }
 
+// Billing 是会话上下文对钱包上下文的端口：开轮前判余额，首字时按条计费，轮末读余额。
+type Billing interface {
+	// CanAfford 报告该账号的余额够不够一条应答。
+	CanAfford(ctx context.Context, accountRef string) (bool, error)
+	// ChargeAnswer 在首字到达时为一条应答计费；余额不足时流水不写，返回 false。
+	ChargeAnswer(ctx context.Context, accountRef, roundID, messageID string, at time.Time) (bool, error)
+	// Balance 读该账号当前余额，供轮末事件下发。
+	Balance(ctx context.Context, accountRef string) (int64, error)
+}
+
 // EventSink 接收一轮里要送往客户端的事件；方法返回错误表示客户端已经断开。
 type EventSink interface {
 	Ack(roundID string, seq int, userMessageID string) error
@@ -114,6 +124,6 @@ type EventSink interface {
 	SeatStart(messageID string, seat, sageID int) error
 	Delta(messageID, text string) error
 	SeatDone(messageID string, status conversation.MessageStatus, firstTextAt *time.Time) error
-	RoundSettled(roundID string, status conversation.RoundStatus, chargedCount int) error
+	RoundSettled(roundID string, status conversation.RoundStatus, chargedCount int, balanceFish *int64) error
 	Failure(code, message string) error
 }

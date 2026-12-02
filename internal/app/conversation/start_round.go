@@ -31,24 +31,27 @@ type StartRound struct {
 	repository Repository
 	sages      SageDirectory
 	profiles   ProfileGate
+	billing    Billing
 	generator  Generator
 	matcher    SeatMatcher
 	clock      Clock
 	quota      RoundQuota
 }
 
-// NewStartRound 装配开轮用例。profiles 是账号的资料门槛，matcher 挑群聊阵容，quota 是游客的次数闸门。
+// NewStartRound 装配开轮用例。profiles 是账号的资料门槛，billing 管余额与按条计费，
+// matcher 挑群聊阵容，quota 是游客的次数闸门。
 func NewStartRound(
 	repository Repository,
 	sages SageDirectory,
 	profiles ProfileGate,
+	billing Billing,
 	generator Generator,
 	matcher SeatMatcher,
 	clock Clock,
 	quota RoundQuota,
 ) *StartRound {
 	return &StartRound{
-		repository: repository, sages: sages, profiles: profiles,
+		repository: repository, sages: sages, profiles: profiles, billing: billing,
 		generator: generator, matcher: matcher, clock: clock, quota: quota,
 	}
 }
@@ -84,6 +87,14 @@ func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink E
 		}
 		if !completed {
 			return ErrProfileIncomplete
+		}
+		// 开轮前先看余额够不够一条；不够就不建轮，客户端改走补额。
+		affordable, err := uc.billing.CanAfford(ctx, input.Owner.Key)
+		if err != nil {
+			return err
+		}
+		if !affordable {
+			return ErrQuotaInsufficient
 		}
 	}
 
@@ -177,7 +188,10 @@ func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink E
 			return nil
 		}
 	}
-	return uc.streamSeats(ctx, storedRound, storedReplies, seats, userInput, current.Kind == conversation.KindGroup, sink)
+	return uc.streamSeats(
+		ctx, storedRound, storedReplies, seats, userInput,
+		current.Kind == conversation.KindGroup, newBillingState(input.Owner, storedRound.ID), sink,
+	)
 }
 
 // resolveSeats 返回本轮阵容：私聊固定一位；群聊已有阵容就沿用，否则按话题一次选出。
@@ -244,7 +258,34 @@ func (uc *StartRound) groupSeats(ctx context.Context, item conversation.Conversa
 	return seats, nil
 }
 
-// streamSeats 按座位顺序逐位生成；任何一位没走完就停在本轮暂停。
+// billingState 记录本轮按条计费的进度；游客没有这一份。
+type billingState struct {
+	accountRef string
+	roundID    string
+	charged    int
+}
+
+// newBillingState 只为账号建一份计费进度，游客不计费。
+func newBillingState(owner conversation.Owner, roundID string) *billingState {
+	if owner.Type != conversation.OwnerAccount {
+		return nil
+	}
+	return &billingState{accountRef: owner.Key, roundID: roundID}
+}
+
+// settleBalance 下发轮末余额；游客或读不出来时留空，客户端按未知处理。
+func (uc *StartRound) settleBalance(ctx context.Context, billing *billingState) *int64 {
+	if billing == nil {
+		return nil
+	}
+	balance, err := uc.billing.Balance(ctx, billing.accountRef)
+	if err != nil {
+		return nil
+	}
+	return &balance
+}
+
+// streamSeats 按座位顺序逐位生成；任何一位没走完就停在本轮暂停或直接结清。
 func (uc *StartRound) streamSeats(
 	ctx context.Context,
 	round conversation.Round,
@@ -252,6 +293,7 @@ func (uc *StartRound) streamSeats(
 	seats []seat,
 	userInput string,
 	announce bool,
+	billing *billingState,
 	sink EventSink,
 ) error {
 	for index, item := range seats {
@@ -262,26 +304,32 @@ func (uc *StartRound) streamSeats(
 				return nil
 			}
 		}
-		if !uc.streamSeat(ctx, reply, item.sage, userInput, sink) {
+		if !uc.streamSeat(ctx, reply, replies[index+1:], item.sage, userInput, billing, sink) {
 			return nil
 		}
 	}
 
+	charged := 0
+	if billing != nil {
+		charged = billing.charged
+	}
 	at := uc.clock.Now()
-	if err := uc.repository.SettleRound(ctx, round.ID, conversation.RoundSettled, 0, at); err != nil {
+	if err := uc.repository.SettleRound(ctx, round.ID, conversation.RoundSettled, charged, at); err != nil {
 		uc.pause(ctx, round.ID)
 		uc.fail(sink, "UPSTREAM_FAILED", "这一轮没接住，已写的内容都留着。")
 		return nil
 	}
-	return sink.RoundSettled(round.ID, conversation.RoundSettled, 0)
+	return sink.RoundSettled(round.ID, conversation.RoundSettled, charged, uc.settleBalance(ctx, billing))
 }
 
 // streamSeat 生成一位的正文；返回 false 表示本轮停在这里。
 func (uc *StartRound) streamSeat(
 	ctx context.Context,
 	reply conversation.Message,
+	remaining []conversation.Message,
 	sage SageProfile,
 	userInput string,
+	billing *billingState,
 	sink EventSink,
 ) bool {
 	upstreamCtx, cancelUpstream := context.WithCancel(ctx)
@@ -313,6 +361,21 @@ func (uc *StartRound) streamSeat(
 			}
 			if firstTextAt == nil {
 				at := uc.clock.Now()
+				// 首个字到达就计一条；余额不足时不收这段字，该位定稿中断、余下座位不再生成。
+				if billing != nil {
+					charged, err := uc.billing.ChargeAnswer(ctx, billing.accountRef, billing.roundID, reply.ID, at)
+					if err != nil {
+						cancelUpstream()
+						uc.cutSeat(ctx, reply, nil, sink, true)
+						return false
+					}
+					if !charged {
+						cancelUpstream()
+						uc.haltSeat(ctx, billing, reply, remaining, sink)
+						return false
+					}
+					billing.charged++
+				}
 				if err := uc.repository.MarkMessageSpeaking(ctx, reply.ID, at); err != nil {
 					cancelUpstream()
 					uc.cutSeat(ctx, reply, nil, sink, true)
@@ -353,6 +416,30 @@ func (uc *StartRound) finishSeat(
 		return false
 	}
 	return true
+}
+
+// haltSeat 在首字时余额不足：该位定稿中断、余下座位不再生成，本轮直接结清为 halted。
+func (uc *StartRound) haltSeat(
+	ctx context.Context,
+	billing *billingState,
+	stopped conversation.Message,
+	remaining []conversation.Message,
+	sink EventSink,
+) {
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_ = uc.repository.FinalizeMessage(writeCtx, stopped.ID, conversation.MessageCut)
+	for _, reply := range remaining {
+		_ = uc.repository.FinalizeMessage(writeCtx, reply.ID, conversation.MessageCut)
+	}
+	at := uc.clock.Now()
+	_ = uc.repository.SettleRound(writeCtx, stopped.RoundID, conversation.RoundHalted, billing.charged, at)
+	if err := sink.SeatDone(stopped.ID, conversation.MessageCut, nil); err != nil {
+		return
+	}
+	_ = sink.RoundSettled(
+		stopped.RoundID, conversation.RoundHalted, billing.charged, uc.settleBalance(writeCtx, billing),
+	)
 }
 
 func (uc *StartRound) cutSeat(

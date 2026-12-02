@@ -313,6 +313,9 @@ func (s *Server) writeConversationError(w http.ResponseWriter, r *http.Request, 
 	case errors.Is(err, conversationapp.ErrProfileIncomplete):
 		status = http.StatusForbidden
 		body = errorResponse{Code: "PROFILE_INCOMPLETE", Message: "先补上昵称与头像标记"}
+	case errors.Is(err, conversationapp.ErrQuotaInsufficient):
+		status = http.StatusConflict
+		body = errorResponse{Code: "QUOTA_INSUFFICIENT", Message: "鱼元余额不足"}
 	case errors.Is(err, conversationapp.ErrMatchEmpty):
 		status = http.StatusUnprocessableEntity
 		body = errorResponse{Code: "MATCH_EMPTY", Message: "这一批没有可论见的智者"}
@@ -379,9 +382,14 @@ func (s *sseSink) SeatDone(messageID string, status conversation.MessageStatus, 
 	})
 }
 
-func (s *sseSink) RoundSettled(roundID string, status conversation.RoundStatus, chargedCount int) error {
+func (s *sseSink) RoundSettled(
+	roundID string,
+	status conversation.RoundStatus,
+	chargedCount int,
+	balanceFish *int64,
+) error {
 	return s.send("round_settled", roundSettledPayload{
-		RoundID: roundID, Status: string(status), ChargedCount: chargedCount,
+		RoundID: roundID, Status: string(status), BalanceFish: balanceFish, ChargedCount: chargedCount,
 	})
 }
 

@@ -26,4 +26,6 @@ var (
 	ErrRoundNotPaused = errors.New("round not paused")
 	// ErrMessageNotFound 表示消息不存在，或不属于该轮、不是可续写的中断应答。
 	ErrMessageNotFound = errors.New("message not found")
+	// ErrQuotaInsufficient 表示账号余额不足一条应答，不能开轮。
+	ErrQuotaInsufficient = errors.New("quota insufficient")
 )
