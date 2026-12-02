@@ -40,6 +40,9 @@ type fakeRepository struct {
 	settled           *settledCall
 	paused            []string
 	speaking          map[string]time.Time
+	groupRoundCalls   int
+	createdGroupSeats [][]int
+	groupReplies      [][]conversation.Message
 }
 
 type listCall struct {
@@ -110,6 +113,26 @@ func (f *fakeRepository) CreateRound(_ context.Context, round conversation.Round
 	return round, user, reply, nil
 }
 
+func (f *fakeRepository) CreateGroupRound(_ context.Context, round conversation.Round, user conversation.Message, replies []conversation.Message, seats []int) (conversation.Round, conversation.Message, []conversation.Message, error) {
+	f.groupRoundCalls++
+	if f.createRoundErr != nil {
+		return conversation.Round{}, conversation.Message{}, nil, f.createRoundErr
+	}
+	f.createdRounds = append(f.createdRounds, round)
+	f.createdUsers = append(f.createdUsers, user)
+	f.createdGroupSeats = append(f.createdGroupSeats, seats)
+
+	user.Seq = 1
+	for index := range replies {
+		replies[index].Seq = user.Seq + 1 + index
+		f.createdReplies = append(f.createdReplies, replies[index])
+		f.storedMessages[replies[index].ID] = replies[index]
+	}
+	f.groupReplies = append(f.groupReplies, replies)
+	f.conversation.Seats = seats
+	return round, user, replies, nil
+}
+
 func (f *fakeRepository) MarkMessageSpeaking(_ context.Context, messageID string, at time.Time) error {
 	f.speaking[messageID] = at
 	item := f.storedMessages[messageID]
@@ -178,15 +201,22 @@ func (f *fakeRepository) ListMessages(_ context.Context, _ string, before *int, 
 }
 
 type fakeSages struct {
-	profile app.SageProfile
-	err     error
-	calls   []int
+	profile   app.SageProfile
+	byID      map[int]app.SageProfile
+	profiles  []app.SageProfile
+	online    []app.SageProfile
+	err       error
+	calls     []int
+	listCalls int
 }
 
 func (f *fakeSages) OnlineSage(_ context.Context, id int) (app.SageProfile, error) {
 	f.calls = append(f.calls, id)
 	if f.err != nil {
 		return app.SageProfile{}, f.err
+	}
+	if profile, ok := f.byID[id]; ok {
+		return profile, nil
 	}
 	return f.profile, nil
 }
@@ -203,6 +233,17 @@ func (f *fakeProfiles) ProfileCompleted(_ context.Context, accountRef string) (b
 		return false, f.err
 	}
 	return f.completed, nil
+}
+
+func (f *fakeSages) OnlineSages(_ context.Context) ([]app.SageProfile, error) {
+	f.listCalls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.online != nil {
+		return f.online, nil
+	}
+	return f.profiles, nil
 }
 
 type fakeGenerator struct {
@@ -235,6 +276,20 @@ func (blockingGenerator) Generate(ctx context.Context, _ app.GenerateRequest) (<
 	return stream, nil
 }
 
+type fakeMatcher struct {
+	ids   []int
+	err   error
+	calls []app.MatchRequest
+}
+
+func (f *fakeMatcher) MatchSeats(_ context.Context, request app.MatchRequest) ([]int, error) {
+	f.calls = append(f.calls, request)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.ids, nil
+}
+
 type fakeClock struct{ now time.Time }
 
 func (f fakeClock) Now() time.Time { return f.now }
@@ -256,13 +311,16 @@ func (f *fakeGuestQuota) Consume(_ context.Context, deviceID string, ip netip.Ad
 }
 
 type eventRecorder struct {
-	acks      []ackCall
-	seatStart []seatStartCall
-	deltas    []string
-	seatDone  []seatDoneCall
-	settled   []settledEvent
-	failures  []failureCall
-	onDelta   func()
+	acks       []ackCall
+	seatStart  []seatStartCall
+	seatStarts []seatStartCall
+	deltas     []string
+	seatDone   []seatDoneCall
+	settled    []settledEvent
+	failures   []failureCall
+	seats      [][]app.SeatAssignment
+	sequence   []string
+	onDelta    func()
 }
 
 type ackCall struct {
@@ -296,16 +354,27 @@ type failureCall struct {
 
 func (e *eventRecorder) Ack(roundID string, seq int, userMessageID string) error {
 	e.acks = append(e.acks, ackCall{roundID: roundID, seq: seq, userMessageID: userMessageID})
+	e.sequence = append(e.sequence, "ack")
+	return nil
+}
+
+func (e *eventRecorder) Seats(assignments []app.SeatAssignment) error {
+	e.seats = append(e.seats, assignments)
+	e.sequence = append(e.sequence, "seats")
 	return nil
 }
 
 func (e *eventRecorder) SeatStart(messageID string, seat, sageID int) error {
-	e.seatStart = append(e.seatStart, seatStartCall{messageID: messageID, seat: seat, sageID: sageID})
+	call := seatStartCall{messageID: messageID, seat: seat, sageID: sageID}
+	e.seatStart = append(e.seatStart, call)
+	e.seatStarts = append(e.seatStarts, call)
+	e.sequence = append(e.sequence, "seat_start")
 	return nil
 }
 
 func (e *eventRecorder) Delta(_ string, text string) error {
 	e.deltas = append(e.deltas, text)
+	e.sequence = append(e.sequence, "delta")
 	if e.onDelta != nil {
 		e.onDelta()
 	}
@@ -314,11 +383,13 @@ func (e *eventRecorder) Delta(_ string, text string) error {
 
 func (e *eventRecorder) SeatDone(messageID string, status conversation.MessageStatus, firstTextAt *time.Time) error {
 	e.seatDone = append(e.seatDone, seatDoneCall{messageID: messageID, status: status, firstTextAt: firstTextAt})
+	e.sequence = append(e.sequence, "seat_done")
 	return nil
 }
 
 func (e *eventRecorder) RoundSettled(roundID string, status conversation.RoundStatus, chargedCount int) error {
 	e.settled = append(e.settled, settledEvent{roundID: roundID, status: status, chargedCount: chargedCount})
+	e.sequence = append(e.sequence, "round_settled")
 	return nil
 }
 
@@ -328,6 +399,14 @@ func (e *eventRecorder) Failure(code, message string) error {
 }
 
 var testNow = time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+
+func groupConversation() conversation.Conversation {
+	return conversation.Conversation{
+		ID: "conv-group", Kind: conversation.KindGroup,
+		OwnerType: conversation.OwnerAccount, OwnerKey: "dev:demo",
+		CreatedAt: testNow, LastActivityAt: testNow,
+	}
+}
 
 func singleConversation() conversation.Conversation {
 	sageID := 3

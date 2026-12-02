@@ -36,6 +36,8 @@ function createPort(options: {
   return {
     openSingle: () =>
       Promise.resolve({ conversationId: 'conv-1', kind: 'single', seats: null, created: true }),
+    openGroup: () =>
+      Promise.resolve({ conversationId: 'conv-1', kind: 'group', seats: null, created: true }),
     listMessages: idlePage,
     startRound(arguments_) {
       options.onStart?.(arguments_);

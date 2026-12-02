@@ -266,3 +266,125 @@ var _ = Describe("会话存储", func() {
 		Expect(errors.Is(err, app.ErrSageOffline)).To(BeTrue())
 	})
 })
+
+var _ = Describe("群聊存储", func() {
+	BeforeEach(func() {
+		migrate()
+	})
+
+	It("一次定下阵容，并把每位一行的应答占位一起落库", func(ctx SpecContext) {
+		now := time.Now().UTC().Truncate(time.Millisecond)
+		item := conversation.Conversation{
+			ID: app.NewID(), Kind: conversation.KindGroup,
+			OwnerType: conversation.OwnerAccount, OwnerKey: "dev:group",
+			CreatedAt: now, LastActivityAt: now,
+		}
+		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
+
+		seats := []int{3, 4, 1}
+		round := conversation.Round{
+			ID: app.NewID(), ConversationID: item.ID, RequestID: "req-1",
+			Trigger: conversation.TriggerQuestion, UserInput: "一个人怎样才算想清楚？",
+			Status: conversation.RoundGenerating, CreatedAt: now, UpdatedAt: now,
+		}
+		user := conversation.Message{
+			ID: app.NewID(), ConversationID: item.ID, RoundID: round.ID,
+			Role: conversation.RoleUser, Content: "一个人怎样才算想清楚？",
+			Status: conversation.MessageDone, CreatedAt: now,
+		}
+		replies := make([]conversation.Message, 0, len(seats))
+		for index, sageID := range seats {
+			seat := index + 1
+			replies = append(replies, conversation.Message{
+				ID: app.NewID(), ConversationID: item.ID, RoundID: round.ID,
+				Role: conversation.RoleSage, SageID: &sageID, SeatOrder: &seat,
+				Status: conversation.MessageThinking, CreatedAt: now,
+			})
+		}
+
+		storedRound, storedUser, storedReplies, err := conversationRepo().CreateGroupRound(ctx, round, user, replies, seats)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(storedRound.Seq).To(Equal(1))
+		Expect(storedUser.Seq).To(Equal(1))
+		Expect(storedReplies).To(HaveLen(3))
+		for index, reply := range storedReplies {
+			Expect(reply.Seq).To(Equal(index + 2))
+			Expect(reply.SeatOrder).NotTo(BeNil())
+			Expect(*reply.SeatOrder).To(Equal(index + 1))
+			Expect(reply.SageID).NotTo(BeNil())
+			Expect(*reply.SageID).To(Equal(seats[index]))
+		}
+
+		stored, found, err := conversationRepo().GetConversation(ctx, item.ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(stored.Seats).To(Equal(seats))
+
+		items, err := conversationRepo().ListMessages(ctx, item.ID, nil, 10)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(items).To(HaveLen(4))
+		Expect(items[0].SeatOrder).NotTo(BeNil())
+		Expect(*items[0].SeatOrder).To(Equal(3))
+	})
+
+	It("后续轮沿用已定阵容，消息序号接着递增", func(ctx SpecContext) {
+		now := time.Now().UTC().Truncate(time.Millisecond)
+		item := conversation.Conversation{
+			ID: app.NewID(), Kind: conversation.KindGroup,
+			OwnerType: conversation.OwnerAccount, OwnerKey: "dev:group",
+			CreatedAt: now, LastActivityAt: now,
+		}
+		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
+
+		seats := []int{3, 4, 1}
+		build := func(requestID string) (conversation.Round, conversation.Message, []conversation.Message) {
+			round := conversation.Round{
+				ID: app.NewID(), ConversationID: item.ID, RequestID: requestID,
+				Trigger: conversation.TriggerQuestion, UserInput: "话题",
+				Status: conversation.RoundGenerating, CreatedAt: now, UpdatedAt: now,
+			}
+			user := conversation.Message{
+				ID: app.NewID(), ConversationID: item.ID, RoundID: round.ID,
+				Role: conversation.RoleUser, Content: "话题",
+				Status: conversation.MessageDone, CreatedAt: now,
+			}
+			replies := make([]conversation.Message, 0, len(seats))
+			for index, sageID := range seats {
+				seat := index + 1
+				replies = append(replies, conversation.Message{
+					ID: app.NewID(), ConversationID: item.ID, RoundID: round.ID,
+					Role: conversation.RoleSage, SageID: &sageID, SeatOrder: &seat,
+					Status: conversation.MessageThinking, CreatedAt: now,
+				})
+			}
+			return round, user, replies
+		}
+
+		firstRound, firstUser, firstReplies := build("req-1")
+		_, _, _, err := conversationRepo().CreateGroupRound(ctx, firstRound, firstUser, firstReplies, seats)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(conversationRepo().SettleRound(ctx, firstRound.ID, conversation.RoundSettled, 0, now)).To(Succeed())
+
+		secondRound, secondUser, secondReplies := build("req-2")
+		storedSecond, storedSecondUser, storedSecondReplies, err := conversationRepo().CreateGroupRound(ctx, secondRound, secondUser, secondReplies, seats)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(storedSecond.Seq).To(Equal(2))
+		Expect(storedSecondUser.Seq).To(Equal(5))
+		Expect(storedSecondReplies[0].Seq).To(Equal(6))
+		Expect(storedSecondReplies[2].Seq).To(Equal(8))
+	})
+
+	It("列出全部在线智者，含身份与思想", func(ctx SpecContext) {
+		profiles, err := conversationSages().OnlineSages(ctx)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(profiles).To(HaveLen(43))
+		for _, profile := range profiles {
+			Expect(profile.Name).NotTo(BeEmpty())
+			Expect(profile.Title).NotTo(BeEmpty())
+			Expect(profile.Thoughts).NotTo(BeEmpty())
+		}
+	})
+})

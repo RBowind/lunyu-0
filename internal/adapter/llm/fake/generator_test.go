@@ -103,6 +103,97 @@ func TestFullResponseIsChunkedAndLongEnough(t *testing.T) {
 		t.Fatalf("response is only %d runes, too short for a stream", len([]rune(text.String())))
 	}
 }
+
+func candidates() []app.SageProfile {
+	profiles := make([]app.SageProfile, 0, 10)
+	for index := 1; index <= 10; index++ {
+		profiles = append(profiles, app.SageProfile{ID: index, Name: "智者" + string(rune('0'+index))})
+	}
+	return profiles
+}
+
+func TestMatchSeatsIsDeterministicPerTopic(t *testing.T) {
+	generator := fake.New(fake.Config{})
+	request := app.MatchRequest{Topic: "一个人怎样才算把一件事想清楚？", Candidates: candidates()}
+
+	first, err := generator.MatchSeats(context.Background(), request)
+	if err != nil {
+		t.Fatalf("match: %v", err)
+	}
+	second, err := generator.MatchSeats(context.Background(), request)
+	if err != nil {
+		t.Fatalf("match again: %v", err)
+	}
+
+	if len(first) != len(second) {
+		t.Fatalf("same topic gave %d and %d seats", len(first), len(second))
+	}
+	for index := range first {
+		if first[index] != second[index] {
+			t.Fatalf("same topic gave different seats: %v vs %v", first, second)
+		}
+	}
+	if len(first) < 3 || len(first) > 7 {
+		t.Fatalf("chose %d seats, want between 3 and 7", len(first))
+	}
+	seen := map[int]bool{}
+	for _, id := range first {
+		if seen[id] {
+			t.Fatalf("seat %d chosen twice", id)
+		}
+		seen[id] = true
+	}
+}
+
+func TestMatchSeatsVariesWithTopic(t *testing.T) {
+	generator := fake.New(fake.Config{})
+	left, err := generator.MatchSeats(context.Background(), app.MatchRequest{Topic: "先看清问题", Candidates: candidates()})
+	if err != nil {
+		t.Fatalf("match: %v", err)
+	}
+	right, err := generator.MatchSeats(context.Background(), app.MatchRequest{Topic: "判断力是练出来的吗", Candidates: candidates()})
+	if err != nil {
+		t.Fatalf("match: %v", err)
+	}
+
+	if len(left) == len(right) && len(left) > 0 {
+		same := true
+		for index := range left {
+			if left[index] != right[index] {
+				same = false
+				break
+			}
+		}
+		if same {
+			t.Fatalf("different topics chose the same seats: %v", left)
+		}
+	}
+}
+
+func TestMatchSeatsEmptySwitch(t *testing.T) {
+	generator := fake.New(fake.Config{MatchEmpty: true})
+
+	ids, err := generator.MatchSeats(context.Background(), app.MatchRequest{Topic: "随便", Candidates: candidates()})
+	if err != nil {
+		t.Fatalf("match: %v", err)
+	}
+	if len(ids) != 0 {
+		t.Fatalf("chose %v seats with the empty switch, want none", ids)
+	}
+}
+
+func TestMatchSeatsFewerThanThreeCandidates(t *testing.T) {
+	generator := fake.New(fake.Config{})
+
+	ids, err := generator.MatchSeats(context.Background(), app.MatchRequest{Topic: "随便", Candidates: candidates()[:2]})
+	if err != nil {
+		t.Fatalf("match: %v", err)
+	}
+	if len(ids) >= 3 {
+		t.Fatalf("chose %d seats from two candidates", len(ids))
+	}
+}
+
 func TestContinuationAfterCutMatchesOneShotGeneration(t *testing.T) {
 	base := request()
 

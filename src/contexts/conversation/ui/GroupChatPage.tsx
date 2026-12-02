@@ -1,0 +1,426 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Navigate, useLocation, useParams } from 'react-router';
+import { ProfileDialog, useViewer } from '../../account/ui';
+import { useSageDirectory } from '../../catalog/ui/useSageDirectory';
+import { resolvePortrait } from '../../catalog/ui/portraitAssets';
+import type { Sage } from '../../catalog/domain/sage';
+import type { Message } from '../domain/message';
+import type { SeatAssignment } from '../domain/streamEvent';
+import { ConversationAppBar } from './ConversationAppBar';
+import { useConversationMessages } from './useConversation';
+import { useGroupRound, type GroupTurn } from './useGroupRound';
+
+const COMPOSER_PLACEHOLDER = '追问，或 @ 一位智者';
+const EMPTY_HINT = '先写一句再发送';
+const MATCH_EMPTY_MESSAGE = '这一批没有可论见的智者';
+const MATCHING_TEXT = '正在按话题匹配阵容';
+const ROSTER_LIVE = '正在论见';
+const MAX_INPUT = 1000;
+
+// 同一会话的自动开桌只跑一次，避免开发态重复挂载时重复开轮。
+const autoStartedConversations = new Set<string>();
+
+function SendIcon() {
+  return (
+    <svg className="od-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+      <path d="M10 16.5v-13M5.5 8 10 3.5 14.5 8" />
+    </svg>
+  );
+}
+
+function StopIcon() {
+  return (
+    <svg className="od-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+      <rect x="6" y="6" width="8" height="8" rx="1.5" />
+    </svg>
+  );
+}
+
+function MatchingRoster() {
+  return (
+    <div className="ly-roster">
+      <span className="ly-roster__placeholder" aria-hidden="true">
+        {[0, 1, 2, 3, 4].map((index) => (
+          <span key={index} />
+        ))}
+      </span>
+      <span className="ly-roster__text">{MATCHING_TEXT}</span>
+    </div>
+  );
+}
+
+function Roster({ seats, live }: { seats: readonly SeatAssignment[]; live: boolean }) {
+  const directory = useSageDirectory();
+  const sages = directory.data?.sages ?? [];
+  if (seats.length === 0) return null;
+  return (
+    <div className="ly-roster">
+      <span className="ly-roster__stack">
+        {seats.map((seat) => {
+          const sage = sages.find((item) => item.id === seat.sageId);
+          const portrait = resolvePortrait(
+            sage === undefined ? `assets/portraits/sage-${String(seat.sageId)}.webp` : sage.portraitUrl,
+          );
+          return portrait === undefined ? null : (
+            <img key={seat.seat} src={portrait} alt="" width={26} height={26} />
+          );
+        })}
+      </span>
+      <span className="ly-roster__count">
+        阵容 <b>{seats.length}</b> 位
+      </span>
+      {live ? <span className="ly-roster__state">{ROSTER_LIVE}</span> : null}
+    </div>
+  );
+}
+
+function GroupTurnView({
+  sage,
+  seat,
+  content,
+  status,
+}: {
+  sage: Sage | undefined;
+  seat: number;
+  content: string;
+  status: Message['status'];
+}) {
+  const portrait = sage === undefined ? undefined : resolvePortrait(sage.portraitUrl);
+  const speaking = status === 'speaking';
+  const cut = status === 'cut';
+  const label = speaking ? '正在说' : status === 'thinking' ? '思考中' : cut ? '这一位没说完' : null;
+  return (
+    <article
+      className={`ly-turn${speaking ? ' is-speaking' : ''}${cut ? ' is-cut' : ''}`}
+    >
+      <div className="ly-turn__head">
+        {portrait === undefined ? (
+          <span className="ly-turn__portrait" aria-hidden="true" />
+        ) : (
+          <img className="ly-turn__portrait" src={portrait} alt="" width={30} height={30} />
+        )}
+        <span className="ly-turn__name">{sage?.name ?? `第 ${String(seat)} 位`}</span>
+        {sage === undefined ? null : <span className="ly-turn__life">{sage.lifeLabel}</span>}
+        {label === null ? null : (
+          <span className={`ly-turn__state${speaking ? ' is-speaking' : ''}`}>{label}</span>
+        )}
+      </div>
+      <div className="ly-turn__body">
+        {content}
+        {speaking ? <span className="ly-cursor" /> : null}
+      </div>
+    </article>
+  );
+}
+
+function MineTurn({ content }: { content: string }) {
+  return (
+    <div className="ly-mine">
+      <div className="ly-mine__bubble">{content}</div>
+    </div>
+  );
+}
+
+function ThreadSkeleton() {
+  return (
+    <div className="scroll">
+      <div className="ly-thread" aria-busy="true">
+        <p className="ly-notice__text" style={{ margin: '0 0 8px' }}>
+          历史记录在加载
+        </p>
+        {[0, 1].map((index) => (
+          <div className="ly-turn" key={index}>
+            <div className="ly-turn__head">
+              <span className="ly-skeleton ly-skeleton--circle" style={{ width: 30, height: 30 }} />
+              <span className="ly-skeleton ly-skeleton--line" style={{ width: 88 }} />
+            </div>
+            <div
+              className="ly-skeleton ly-skeleton--line"
+              style={{ margin: '12px 0 0 42px', width: '82%' }}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Notice({
+  title,
+  message,
+  actionLabel,
+  onAction,
+}: {
+  title: string;
+  message?: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
+  return (
+    <div className="ly-notice" role="alert">
+      <h3 className="ly-notice__title">{title}</h3>
+      {message === undefined ? null : <p className="ly-notice__text">{message}</p>}
+      {actionLabel !== undefined && onAction !== undefined ? (
+        <div className="ly-notice__actions">
+          <button className="ly-btn ly-btn--ghost" type="button" onClick={onAction}>
+            {actionLabel}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function deriveSeats(items: readonly Message[]): readonly SeatAssignment[] | null {
+  const seats = new Map<number, number>();
+  for (const message of items) {
+    if (message.role === 'sage' && message.sageId !== null && !seats.has(message.sageId)) {
+      seats.set(message.sageId, seats.size + 1);
+    }
+  }
+  if (seats.size === 0) return null;
+  return [...seats.entries()].map(([sageId, seat]) => ({ seat, sageId }));
+}
+
+function readInitialTopic(state: unknown): string | undefined {
+  if (typeof state !== 'object' || state === null) return undefined;
+  const topic = (state as { topic?: unknown }).topic;
+  return typeof topic === 'string' && topic.trim() !== '' ? topic : undefined;
+}
+
+export function GroupChatPage() {
+  const params = useParams();
+  const conversationId = params.id;
+  const location = useLocation();
+  const initialTopic = readInitialTopic(location.state);
+  const directory = useSageDirectory();
+  const messages = useConversationMessages(conversationId);
+  const refetchMessages = messages.refetch;
+  const onSettled = useCallback(async () => {
+    await refetchMessages();
+  }, [refetchMessages]);
+
+  const { state, send, retry, stop } = useGroupRound({ conversationId, onSettled });
+  const [draft, setDraft] = useState('');
+  const [hint, setHint] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const autoStarted = useRef(false);
+
+  const viewer = useViewer();
+  const profileRequired = viewer !== null && viewer.authed && !viewer.profileCompleted;
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profileShown = useRef(false);
+
+  // 首次进群聊先补资料；关掉浮层后不再自动弹，发送时仍会拦回浮层。
+  useEffect(() => {
+    if (profileRequired && !profileShown.current) {
+      profileShown.current = true;
+      setProfileOpen(true);
+    }
+  }, [profileRequired]);
+
+  const persisted = useMemo(
+    () => (messages.data?.pages ?? []).flatMap((page) => page.items),
+    [messages.data],
+  );
+  const streaming = state.phase !== 'idle';
+  const pendingStart =
+    initialTopic !== undefined &&
+    state.phase === 'idle' &&
+    state.failure === null &&
+    persisted.length === 0;
+  const matching = state.phase === 'matching' || pendingStart;
+  const seats = state.seats ?? deriveSeats(persisted);
+  const failure = state.failure;
+  const matchFailed = failure !== null && failure.code === 'match-empty';
+
+  useEffect(() => {
+    if (initialTopic === undefined || conversationId === undefined) return;
+    if (profileRequired) return;
+    if (autoStarted.current || autoStartedConversations.has(conversationId)) return;
+    if (!messages.isSuccess || persisted.length > 0) return;
+    autoStarted.current = true;
+    autoStartedConversations.add(conversationId);
+    void send(initialTopic);
+  }, [conversationId, initialTopic, messages.isSuccess, persisted.length, profileRequired, send]);
+
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (element === null) return;
+    if (typeof element.scrollTo === 'function') {
+      element.scrollTo({ top: element.scrollHeight });
+    }
+  }, [persisted.length, state.turns, streaming]);
+
+  const sageByID = useMemo(
+    () => new Map((directory.data?.sages ?? []).map((sage) => [sage.id, sage])),
+    [directory.data],
+  );
+  const firstTopic = persisted.find((message) => message.role === 'user')?.content;
+  const topic = state.topic !== '' ? state.topic : (initialTopic ?? firstTopic);
+
+  const submit = () => {
+    if (streaming) return;
+    if (profileRequired) {
+      setProfileOpen(true);
+      return;
+    }
+    const text = draft.trim();
+    if (text === '') {
+      setHint(EMPTY_HINT);
+      return;
+    }
+    setHint(null);
+    setDraft('');
+    void send(text);
+  };
+
+  if (conversationId === undefined) {
+    return <Navigate to="/group/new" replace />;
+  }
+
+  const showEmptyRedirect =
+    !messages.isPending &&
+    !messages.isError &&
+    persisted.length === 0 &&
+    !streaming &&
+    failure === null &&
+    initialTopic === undefined;
+
+  if (showEmptyRedirect) {
+    return <Navigate to="/group/new" replace />;
+  }
+
+  let body: ReactNode;
+  if (messages.isPending) {
+    body = <ThreadSkeleton />;
+  } else if (messages.isError) {
+    body = (
+      <div className="scroll">
+        <div className="ly-page">
+          <Notice
+            title="历史记录没取到"
+            message="网络断了。点重试再取一次。"
+            actionLabel="重试"
+            onAction={() => {
+              void messages.refetch();
+            }}
+          />
+        </div>
+      </div>
+    );
+  } else {
+    body = (
+      <div className="scroll" ref={scrollRef}>
+        {matching ? <MatchingRoster /> : null}
+        {matching || seats === null ? null : <Roster seats={seats} live={streaming} />}
+        <div className="ly-thread">
+          {topic === undefined || topic === '' ? null : (
+            <div className="ly-thread__card">
+              <h2>今天的问题</h2>
+              <p>{topic}</p>
+            </div>
+          )}
+          {matchFailed ? (
+            <Notice
+              title={MATCH_EMPTY_MESSAGE}
+              message="换一句再开一场，或者点重试再选一次。"
+              actionLabel="重试"
+              onAction={retry}
+            />
+          ) : null}
+          {failure !== null && !matchFailed ? (
+            <Notice title="这一轮没接住" message={failure.message} />
+          ) : null}
+          {persisted.map((message) => {
+            if (message.role === 'user') {
+              return <MineTurn key={message.id} content={message.content} />;
+            }
+            const seat =
+              seats?.find((item) => item.sageId === message.sageId)?.seat ?? 0;
+            return (
+              <GroupTurnView
+                key={message.id}
+                sage={message.sageId === null ? undefined : sageByID.get(message.sageId)}
+                seat={seat}
+                content={message.content}
+                status={message.status}
+              />
+            );
+          })}
+          {streaming
+            ? state.turns.map((turn: GroupTurn) => (
+                <GroupTurnView
+                  key={turn.seat}
+                  sage={sageByID.get(turn.sageId)}
+                  seat={turn.seat}
+                  content={turn.text}
+                  status={turn.status}
+                />
+              ))
+            : null}
+        </div>
+      </div>
+    );
+  }
+
+  const canCompose =
+    failure === null && !matching && seats !== null && seats.length > 0;
+
+  return (
+    <div className="app">
+      <ConversationAppBar title="圆桌" />
+      {body}
+      {canCompose ? (
+        <div className="ly-composer">
+          <div className="ly-composer__row">
+            <textarea
+              className="ly-composer__field"
+              id="ly-input"
+              rows={1}
+              maxLength={MAX_INPUT}
+              placeholder={COMPOSER_PLACEHOLDER}
+              aria-label="发送"
+              value={draft}
+              onChange={(event) => {
+                setHint(null);
+                setDraft(event.target.value);
+              }}
+            />
+            {streaming ? (
+              <button
+                className="ly-iconbtn ly-iconbtn--stop"
+                type="button"
+                aria-label="停止"
+                onClick={stop}
+              >
+                <StopIcon />
+              </button>
+            ) : (
+              <button
+                className="ly-iconbtn ly-iconbtn--send"
+                type="button"
+                aria-label="发送"
+                onClick={submit}
+              >
+                <SendIcon />
+              </button>
+            )}
+          </div>
+          {hint === null ? null : (
+            <p className="ly-composer__hint" role="alert">
+              {hint}
+            </p>
+          )}
+        </div>
+      ) : null}
+      {profileOpen ? (
+        <ProfileDialog
+          onClose={() => {
+            setProfileOpen(false);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

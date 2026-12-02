@@ -313,6 +313,9 @@ func (s *Server) writeConversationError(w http.ResponseWriter, r *http.Request, 
 	case errors.Is(err, conversationapp.ErrProfileIncomplete):
 		status = http.StatusForbidden
 		body = errorResponse{Code: "PROFILE_INCOMPLETE", Message: "先补上昵称与头像标记"}
+	case errors.Is(err, conversationapp.ErrMatchEmpty):
+		status = http.StatusUnprocessableEntity
+		body = errorResponse{Code: "MATCH_EMPTY", Message: "这一批没有可论见的智者"}
 	case errors.Is(err, conversationapp.ErrInvalidInput):
 		status = http.StatusBadRequest
 		body = errorResponse{Code: "INVALID_INPUT", Message: "请求缺少必要字段"}
@@ -347,6 +350,14 @@ func newSSESink(w http.ResponseWriter) *sseSink {
 
 func (s *sseSink) Ack(roundID string, seq int, userMessageID string) error {
 	return s.send("ack", ackPayload{RoundID: roundID, Seq: seq, UserMessageID: userMessageID})
+}
+
+func (s *sseSink) Seats(assignments []conversationapp.SeatAssignment) error {
+	seats := make([]seatPayload, 0, len(assignments))
+	for _, item := range assignments {
+		seats = append(seats, seatPayload{Seat: item.Seat, SageID: item.SageID})
+	}
+	return s.send("seats", seatsPayload{Seats: seats})
 }
 
 func (s *sseSink) SeatStart(messageID string, seat, sageID int) error {
@@ -410,6 +421,15 @@ type ackPayload struct {
 	RoundID       string `json:"roundId"`
 	Seq           int    `json:"seq"`
 	UserMessageID string `json:"userMessageId"`
+}
+
+type seatPayload struct {
+	Seat   int `json:"seat"`
+	SageID int `json:"sageId"`
+}
+
+type seatsPayload struct {
+	Seats []seatPayload `json:"seats"`
 }
 
 type seatStartPayload struct {

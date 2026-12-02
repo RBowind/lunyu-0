@@ -3,7 +3,7 @@ import { ConversationError } from '../../app/conversation';
 import { parseStreamEvent } from './streamProtocol';
 
 describe('事件流契约校验', () => {
-  it('解析 ack、delta、seat_done、round_settled 与 error', () => {
+  it('解析 ack、seats、seat_start、delta、seat_done、round_settled 与 error', () => {
     expect(
       parseStreamEvent({ event: 'ack', data: '{"roundId":"r1","seq":1,"userMessageId":"m1"}' }),
     ).toEqual({ type: 'ack', roundId: 'r1', seq: 1, userMessageId: 'm1' });
@@ -29,8 +29,29 @@ describe('事件流契约校验', () => {
     ).toEqual({ type: 'error', code: 'UPSTREAM_FAILED', message: '断了' });
   });
 
+  it('解析阵容与逐位开始事件', () => {
+    expect(
+      parseStreamEvent({
+        event: 'seats',
+        data: '{"seats":[{"seat":1,"sageId":3},{"seat":2,"sageId":4}]}',
+      }),
+    ).toEqual({
+      type: 'seats',
+      seats: [
+        { seat: 1, sageId: 3 },
+        { seat: 2, sageId: 4 },
+      ],
+    });
+    expect(
+      parseStreamEvent({
+        event: 'seat_start',
+        data: '{"seat":2,"sageId":4,"messageId":"m3"}',
+      }),
+    ).toEqual({ type: 'seat_start', seat: 2, sageId: 4, messageId: 'm3' });
+  });
+
   it('未知事件被忽略，方便以后加事件', () => {
-    expect(parseStreamEvent({ event: 'seats', data: '{"seats":[]}' })).toBeNull();
+    expect(parseStreamEvent({ event: 'round_paused', data: '{"roundId":"r1"}' })).toBeNull();
   });
 
   it('数据不是 JSON 时判为响应不符合契约', () => {

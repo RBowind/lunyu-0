@@ -71,12 +71,13 @@ func run() error {
 		FirstTokenDelay: cfg.LLM.FirstTokenDelay,
 		CutAfterChars:   cfg.LLM.CutAfterChars,
 		Empty:           cfg.LLM.Empty,
+		MatchEmpty:      cfg.LLM.MatchEmpty,
 	})
 	conversationUseCases := apihandler.ConversationUseCases{
 		Open:     conversationapp.NewOpenConversation(conversationRepository, conversationSages, clock.System{}),
 		Messages: conversationapp.NewListMessages(conversationRepository),
 		Rounds: conversationapp.NewStartRound(
-			conversationRepository, conversationSages, accountRepository, generator, clock.System{}, guestQuota,
+			conversationRepository, conversationSages, accountRepository, generator, generator, clock.System{}, guestQuota,
 		),
 		Continue: conversationapp.NewContinueRound(conversationRepository, conversationSages, generator, clock.System{}),
 	}

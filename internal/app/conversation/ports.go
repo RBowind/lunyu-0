@@ -15,16 +15,35 @@ type Clock interface {
 
 // SageProfile 是生成应答所需的最小智者档案。
 type SageProfile struct {
-	ID      int
-	Name    string
-	Title   string
-	Welcome string
-	Persona string
+	ID       int
+	Name     string
+	Title    string
+	Welcome  string
+	Persona  string
+	Thoughts []string
 }
 
 // SageDirectory 读取在线智者档案；不存在或已下架返回 ErrSageOffline。
 type SageDirectory interface {
 	OnlineSage(ctx context.Context, id int) (SageProfile, error)
+	OnlineSages(ctx context.Context) ([]SageProfile, error)
+}
+
+// SeatAssignment 是阵容里的一席。
+type SeatAssignment struct {
+	Seat   int
+	SageID int
+}
+
+// MatchRequest 是一次按话题选人的输入。
+type MatchRequest struct {
+	Topic      string
+	Candidates []SageProfile
+}
+
+// SeatMatcher 是模型端口的选人能力，按话题从在线智者里挑出若干位。
+type SeatMatcher interface {
+	MatchSeats(ctx context.Context, request MatchRequest) ([]int, error)
 }
 
 // ProfileGate 判定账号是否已补齐资料；未登录的游客不经过这道关。
@@ -63,6 +82,7 @@ type Repository interface {
 	GetMessage(ctx context.Context, messageID string) (conversation.Message, bool, error)
 	HasGeneratingRound(ctx context.Context, conversationID string) (bool, error)
 	CreateRound(ctx context.Context, round conversation.Round, userMessage, reply conversation.Message) (conversation.Round, conversation.Message, conversation.Message, error)
+	CreateGroupRound(ctx context.Context, round conversation.Round, userMessage conversation.Message, replies []conversation.Message, seats []int) (conversation.Round, conversation.Message, []conversation.Message, error)
 	ResumeRound(ctx context.Context, roundID, messageID string, at time.Time) error
 	MarkMessageSpeaking(ctx context.Context, messageID string, at time.Time) error
 	AppendMessageText(ctx context.Context, messageID, text string) error
@@ -90,6 +110,7 @@ type RoundQuota interface {
 // EventSink 接收一轮里要送往客户端的事件；方法返回错误表示客户端已经断开。
 type EventSink interface {
 	Ack(roundID string, seq int, userMessageID string) error
+	Seats(assignments []SeatAssignment) error
 	SeatStart(messageID string, seat, sageID int) error
 	Delta(messageID, text string) error
 	SeatDone(messageID string, status conversation.MessageStatus, firstTextAt *time.Time) error

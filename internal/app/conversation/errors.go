@@ -20,6 +20,8 @@ var (
 	ErrGuestExhausted = errors.New("guest exhausted")
 	// ErrProfileIncomplete 表示账号还没填完资料，不能开轮。
 	ErrProfileIncomplete = errors.New("profile incomplete")
+	// ErrMatchEmpty 表示按话题选不出足够的在线智者。
+	ErrMatchEmpty = errors.New("match empty")
 	// ErrRoundNotPaused 表示该轮不在暂停态，不能续写。
 	ErrRoundNotPaused = errors.New("round not paused")
 	// ErrMessageNotFound 表示消息不存在，或不属于该轮、不是可续写的中断应答。

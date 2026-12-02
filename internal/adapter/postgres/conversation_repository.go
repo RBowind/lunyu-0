@@ -177,6 +177,66 @@ func (r *ConversationRepository) CreateRound(ctx context.Context, round conversa
 	return round, user, reply, nil
 }
 
+// CreateGroupRound 在同一事务里定下阵容、写入本轮、使用者消息与每位一行的应答占位。
+func (r *ConversationRepository) CreateGroupRound(ctx context.Context, round conversation.Round, user conversation.Message, replies []conversation.Message, seats []int) (conversation.Round, conversation.Message, []conversation.Message, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return conversation.Round{}, conversation.Message{}, nil, fmt.Errorf("begin group round: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	if _, err := tx.Exec(ctx,
+		"update conversations set seats = $2, last_activity_at = $3 where id = $1",
+		round.ConversationID, seats, round.CreatedAt,
+	); err != nil {
+		return conversation.Round{}, conversation.Message{}, nil, fmt.Errorf("set conversation seats: %w", err)
+	}
+
+	if err := tx.QueryRow(ctx,
+		"select coalesce(max(seq), 0) + 1 from rounds where conversation_id = $1", round.ConversationID,
+	).Scan(&round.Seq); err != nil {
+		return conversation.Round{}, conversation.Message{}, nil, fmt.Errorf("next round seq: %w", err)
+	}
+	if _, err := tx.Exec(ctx,
+		"insert into rounds ("+roundColumns+") values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+		round.ID, round.ConversationID, round.Seq, round.RequestID, string(round.Trigger), round.MentionSageID,
+		round.UserInput, string(round.Status), round.ChargedCount, round.CreatedAt, round.UpdatedAt, round.SettledAt,
+	); err != nil {
+		return conversation.Round{}, conversation.Message{}, nil, conflictOrWrap("insert round", err)
+	}
+
+	if err := tx.QueryRow(ctx,
+		"select coalesce(max(seq), 0) + 1 from messages where conversation_id = $1", round.ConversationID,
+	).Scan(&user.Seq); err != nil {
+		return conversation.Round{}, conversation.Message{}, nil, fmt.Errorf("next message seq: %w", err)
+	}
+	next := user.Seq
+	for index := range replies {
+		next++
+		replies[index].Seq = next
+	}
+	all := make([]*conversation.Message, 0, len(replies)+1)
+	all = append(all, &user)
+	for index := range replies {
+		all = append(all, &replies[index])
+	}
+	for _, message := range all {
+		if _, err := tx.Exec(ctx,
+			"insert into messages (id, conversation_id, round_id, seq, role, sage_id, seat_order, content, status, first_text_at, created_at) "+
+				"values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+			message.ID, message.ConversationID, message.RoundID, message.Seq, string(message.Role),
+			message.SageID, message.SeatOrder, message.Content, string(message.Status), message.FirstTextAt, message.CreatedAt,
+		); err != nil {
+			return conversation.Round{}, conversation.Message{}, nil, conflictOrWrap("insert message", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return conversation.Round{}, conversation.Message{}, nil, conflictOrWrap("commit group round", err)
+	}
+	return round, user, replies, nil
+}
+
 // ResumeRound 把暂停的轮置回生成中、该位应答置回正在说；首字时间保持不变。
 func (r *ConversationRepository) ResumeRound(ctx context.Context, roundID, messageID string, at time.Time) error {
 	tx, err := r.pool.Begin(ctx)

@@ -26,6 +26,7 @@ type LLM struct {
 	FirstTokenDelay time.Duration
 	CutAfterChars   int
 	Empty           bool
+	MatchEmpty      bool
 }
 
 // Database 是连接池参数。
@@ -132,11 +133,16 @@ func loadLLM() (LLM, error) {
 	if err != nil {
 		return LLM{}, err
 	}
+	matchEmpty, err := boolEnv("LUNYU_FAKE_MATCH_EMPTY", false)
+	if err != nil {
+		return LLM{}, err
+	}
 	return LLM{
 		Provider:        provider,
 		FirstTokenDelay: firstTokenDelay,
 		CutAfterChars:   cutAfterChars,
 		Empty:           empty,
+		MatchEmpty:      matchEmpty,
 	}, nil
 }
 

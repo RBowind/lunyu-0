@@ -36,7 +36,7 @@ var _ = Describe("开一轮私聊", func() {
 		sink = &eventRecorder{}
 		quota = &fakeGuestQuota{}
 		use = app.NewStartRound(
-			repository, sages, profiles, generator, fakeClock{now: testNow},
+			repository, sages, profiles, generator, &fakeMatcher{}, fakeClock{now: testNow},
 			app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
 		)
 		owner = conversation.Owner{Type: conversation.OwnerAccount, Key: "dev:demo"}
@@ -111,16 +111,6 @@ var _ = Describe("开一轮私聊", func() {
 		err := use.Execute(context.Background(), input, sink)
 
 		Expect(errors.Is(err, app.ErrUnsupportedTrigger)).To(BeTrue())
-	})
-
-	It("本轮只接受私聊会话", func() {
-		group := singleConversation()
-		group.Kind = conversation.KindGroup
-		repository.conversation = group
-
-		err := use.Execute(context.Background(), input, sink)
-
-		Expect(errors.Is(err, app.ErrUnsupportedKind)).To(BeTrue())
 	})
 
 	It("空输入与空请求标识都被拒绝", func() {
@@ -214,7 +204,7 @@ var _ = Describe("开一轮私聊", func() {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		use = app.NewStartRound(
-			repository, sages, profiles, blockingGenerator{}, fakeClock{now: testNow},
+			repository, sages, profiles, blockingGenerator{}, &fakeMatcher{}, fakeClock{now: testNow},
 			app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
 		)
 		sink.onDelta = cancel
@@ -258,7 +248,7 @@ var _ = Describe("游客次数闸门", func() {
 		sink = &eventRecorder{}
 		quota = &fakeGuestQuota{}
 		use = app.NewStartRound(
-			repository, sages, profiles, generator, fakeClock{now: testNow},
+			repository, sages, profiles, generator, &fakeMatcher{}, fakeClock{now: testNow},
 			app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
 		)
 		input = app.StartRoundInput{

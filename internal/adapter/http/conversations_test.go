@@ -141,6 +141,34 @@ func (s *fakeStore) CreateRound(_ context.Context, round conversation.Round, use
 	return round, user, reply, nil
 }
 
+func (s *fakeStore) CreateGroupRound(_ context.Context, round conversation.Round, user conversation.Message, replies []conversation.Message, seats []int) (conversation.Round, conversation.Message, []conversation.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := round.ConversationID + "|" + round.RequestID
+	if _, exists := s.roundsByKey[key]; exists {
+		return conversation.Round{}, conversation.Message{}, nil, app.ErrRoundInProgress
+	}
+	if _, exists := s.generating[round.ConversationID]; exists {
+		return conversation.Round{}, conversation.Message{}, nil, app.ErrRoundInProgress
+	}
+	item := s.conversations[round.ConversationID]
+	item.Seats = seats
+	s.conversations[round.ConversationID] = item
+	round.Seq = len(s.rounds) + 1
+	user.Seq = len(s.messageOrder) + 1
+	s.rounds[round.ID] = round
+	s.roundsByKey[key] = round
+	s.generating[round.ConversationID] = round.ID
+	s.messages[user.ID] = user
+	s.messageOrder = append(s.messageOrder, user.ID)
+	for index := range replies {
+		replies[index].Seq = user.Seq + 1 + index
+		s.messages[replies[index].ID] = replies[index]
+		s.messageOrder = append(s.messageOrder, replies[index].ID)
+	}
+	return round, user, replies, nil
+}
+
 func (s *fakeStore) MarkMessageSpeaking(_ context.Context, messageID string, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -222,12 +250,18 @@ func (s *fakeStore) settledCount() int {
 
 type staticSages struct {
 	profile app.SageProfile
+	online  []app.SageProfile
 	err     error
 }
 
 func (s staticSages) OnlineSage(_ context.Context, _ int) (app.SageProfile, error) {
 	if s.err != nil {
 		return app.SageProfile{}, s.err
+	}
+	if s.profile.ID == 0 {
+		for _, profile := range s.online {
+			return profile, nil
+		}
 	}
 	return s.profile, nil
 }
@@ -244,8 +278,21 @@ func (s staticProfiles) ProfileCompleted(_ context.Context, _ string) (bool, err
 	return s.completed, nil
 }
 
-func newConversationAPI(store *fakeStore, sages app.SageDirectory, profiles app.ProfileGate, generator app.Generator) *httptest.Server {
-	return newConversationAPIWithQuota(store, sages, profiles, generator, &stubGuestQuota{})
+func (s staticSages) OnlineSages(_ context.Context) ([]app.SageProfile, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.online, nil
+}
+
+func newConversationAPI(
+	store *fakeStore,
+	sages app.SageDirectory,
+	profiles app.ProfileGate,
+	generator app.Generator,
+	matcher app.SeatMatcher,
+) *httptest.Server {
+	return newConversationAPIWithQuota(store, sages, profiles, generator, matcher, &stubGuestQuota{})
 }
 
 func newConversationAPIWithQuota(
@@ -253,9 +300,10 @@ func newConversationAPIWithQuota(
 	sages app.SageDirectory,
 	profiles app.ProfileGate,
 	generator app.Generator,
+	matcher app.SeatMatcher,
 	quota app.GuestQuota,
 ) *httptest.Server {
-	return httptest.NewServer(newConversationHandler(store, sages, profiles, generator, quota))
+	return httptest.NewServer(newConversationHandler(store, sages, profiles, generator, matcher, quota))
 }
 
 func newConversationHandler(
@@ -263,6 +311,7 @@ func newConversationHandler(
 	sages app.SageDirectory,
 	profiles app.ProfileGate,
 	generator app.Generator,
+	matcher app.SeatMatcher,
 	quota app.GuestQuota,
 ) http.Handler {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -270,7 +319,7 @@ func newConversationHandler(
 		Open:     app.NewOpenConversation(store, sages, fixedClock{}),
 		Messages: app.NewListMessages(store),
 		Rounds: app.NewStartRound(
-			store, sages, profiles, generator, fixedClock{}, app.NewGuestRoundQuota(quota, fixedClock{}),
+			store, sages, profiles, generator, matcher, fixedClock{}, app.NewGuestRoundQuota(quota, fixedClock{}),
 		),
 		Continue: app.NewContinueRound(store, sages, generator, fixedClock{}),
 	}
@@ -373,6 +422,7 @@ var _ = Describe("会话接口", func() {
 			staticSages{profile: app.SageProfile{ID: 3, Name: "孔子", Persona: "你是孔子。"}},
 			staticProfiles{completed: true},
 			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}),
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}),
 		)
 	})
 
@@ -418,6 +468,7 @@ var _ = Describe("会话接口", func() {
 		api.Close()
 		api = newConversationAPI(store, staticSages{err: app.ErrSageOffline},
 			staticProfiles{completed: true},
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}),
 			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}))
 
 		response, err := postJSON(api.URL+"/api/v1/conversations", `{"kind":"single","sageId":99}`, accountHeaders)
@@ -583,6 +634,7 @@ var _ = Describe("会话接口", func() {
 		api = newConversationAPI(store,
 			staticSages{profile: app.SageProfile{ID: 3, Name: "孔子"}},
 			staticProfiles{completed: false},
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}),
 			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}))
 
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
@@ -613,6 +665,7 @@ var _ = Describe("会话接口", func() {
 		api = newConversationAPI(store,
 			staticSages{profile: app.SageProfile{ID: 3, Name: "孔子"}},
 			staticProfiles{completed: true},
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond, Empty: true}),
 			fake.New(fake.Config{FirstTokenDelay: time.Millisecond, Empty: true}))
 
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
@@ -776,6 +829,7 @@ var _ = Describe("会话接口", func() {
 		api = newConversationAPI(store,
 			staticSages{profile: app.SageProfile{ID: 3, Name: "孔子"}},
 			staticProfiles{completed: true},
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}),
 			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}))
 
 		ctx, cancel := context.WithCancel(context.Background())
@@ -815,6 +869,7 @@ var _ = Describe("会话接口", func() {
 		Expect(status).To(Equal(conversation.MessageCut))
 	})
 })
+
 var _ = Describe("游客次数接口", func() {
 	var (
 		store *fakeStore
@@ -832,6 +887,7 @@ var _ = Describe("游客次数接口", func() {
 		api = newConversationAPIWithQuota(store,
 			staticSages{profile: app.SageProfile{ID: 3, Name: "孔子", Persona: "你是孔子。"}},
 			staticProfiles{completed: true},
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}),
 			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}),
 			quota,
 		)
@@ -907,6 +963,7 @@ var _ = Describe("游客次数接口", func() {
 		handler := newConversationHandler(store,
 			staticSages{profile: app.SageProfile{ID: 3, Name: "孔子"}},
 			staticProfiles{completed: true},
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}),
 			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}), quota)
 		request := httptest.NewRequest(http.MethodPost, "/api/v1/conversations/conv-guest/rounds",
 			strings.NewReader(`{"requestId":"req-5","input":"没有出口地址"}`))
@@ -924,5 +981,137 @@ var _ = Describe("游客次数接口", func() {
 		rounds := len(store.rounds)
 		store.mu.Unlock()
 		Expect(rounds).To(BeZero())
+	})
+})
+
+var _ = Describe("群聊接口", func() {
+	var (
+		store *fakeStore
+		api   *httptest.Server
+	)
+
+	accountHeaders := map[string]string{"Authorization": "Bearer dev:demo"}
+
+	online := []app.SageProfile{
+		{ID: 3, Name: "孔子", Title: "思想家", Thoughts: []string{"仁"}, Persona: "你是孔子。"},
+		{ID: 4, Name: "老子", Title: "道家始祖", Thoughts: []string{"道"}, Persona: "你是老子。"},
+		{ID: 1, Name: "苏格拉底", Title: "古希腊哲学家", Thoughts: []string{"认识你自己"}, Persona: "你是苏格拉底。"},
+		{ID: 6, Name: "庄子", Title: "道家代表", Thoughts: []string{"逍遥"}, Persona: "你是庄子。"},
+		{ID: 15, Name: "王阳明", Title: "心学集大成者", Thoughts: []string{"知行合一"}, Persona: "你是王阳明。"},
+	}
+
+	newGroupAPI := func(matcher app.SeatMatcher) *httptest.Server {
+		return newConversationAPI(store, staticSages{online: online},
+			staticProfiles{completed: true},
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}), matcher)
+	}
+
+	BeforeEach(func() {
+		store = newFakeStore()
+		store.conversations["conv-group"] = conversation.Conversation{
+			ID: "conv-group", Kind: conversation.KindGroup,
+			OwnerType: conversation.OwnerAccount, OwnerKey: "demo",
+		}
+		api = newGroupAPI(fake.New(fake.Config{FirstTokenDelay: time.Millisecond}))
+	})
+
+	AfterEach(func() {
+		api.Close()
+	})
+
+	It("群聊新建返回 created 且阵容为空", func() {
+		response, err := postJSON(api.URL+"/api/v1/conversations", `{"kind":"group"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusOK))
+		var body map[string]any
+		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
+		Expect(body["conversationId"]).NotTo(BeEmpty())
+		Expect(body["kind"]).To(Equal("group"))
+		Expect(body["created"]).To(BeTrue())
+		Expect(body["seats"]).To(BeNil())
+	})
+
+	It("一轮先发阵容，再按座位顺序逐位发正文与定稿", func() {
+		response, err := postJSON(api.URL+"/api/v1/conversations/conv-group/rounds",
+			`{"requestId":"req-1","input":"一个人怎样才算真的把一件事想清楚了？"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusOK))
+		events, err := readSSE(response)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(len(events)).To(BeNumerically(">=", 2))
+		Expect(events[0].Name).To(Equal("ack"))
+		Expect(events[1].Name).To(Equal("seats"))
+
+		rawSeats, ok := events[1].Data["seats"].([]any)
+		Expect(ok).To(BeTrue())
+		Expect(len(rawSeats)).To(BeNumerically(">=", 3))
+		Expect(len(rawSeats)).To(BeNumerically("<=", 7))
+
+		for index, raw := range rawSeats {
+			seat := raw.(map[string]any)
+			Expect(seat["seat"]).To(BeNumerically("==", index+1))
+			Expect(seat["sageId"]).NotTo(BeNil())
+		}
+
+		starts := 0
+		var currentMessage string
+		deltasByMessage := map[string]int{}
+		doneByMessage := map[string]string{}
+		for _, event := range events {
+			switch event.Name {
+			case "seat_start":
+				starts++
+				currentMessage = event.Data["messageId"].(string)
+				Expect(event.Data["seat"]).To(BeNumerically("==", starts))
+			case "delta":
+				deltasByMessage[currentMessage]++
+			case "seat_done":
+				doneByMessage[event.Data["messageId"].(string)] = event.Data["status"].(string)
+			}
+		}
+		Expect(starts).To(Equal(len(rawSeats)))
+		Expect(deltasByMessage).To(HaveLen(len(rawSeats)))
+		for messageID, count := range deltasByMessage {
+			Expect(count).To(BeNumerically(">", 0))
+			Expect(doneByMessage[messageID]).To(Equal("done"))
+		}
+
+		last := events[len(events)-1]
+		Expect(last.Name).To(Equal("round_settled"))
+		Expect(last.Data["status"]).To(Equal("settled"))
+		Expect(last.Data["chargedCount"]).To(BeNumerically("==", 0))
+
+		store.mu.Lock()
+		stored := store.conversations["conv-group"]
+		store.mu.Unlock()
+		Expect(stored.Seats).To(HaveLen(len(rawSeats)))
+	})
+
+	It("匹配不到时返回 422 MATCH_EMPTY，且该轮不落库", func() {
+		api.Close()
+		api = newGroupAPI(fake.New(fake.Config{FirstTokenDelay: time.Millisecond, MatchEmpty: true}))
+
+		response, err := postJSON(api.URL+"/api/v1/conversations/conv-group/rounds",
+			`{"requestId":"req-empty","input":"一个人怎样才算真的把一件事想清楚了？"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusUnprocessableEntity))
+		var body map[string]any
+		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
+		Expect(body["code"]).To(Equal("MATCH_EMPTY"))
+
+		store.mu.Lock()
+		rounds := len(store.rounds)
+		messages := len(store.messages)
+		stored := store.conversations["conv-group"]
+		store.mu.Unlock()
+		Expect(rounds).To(BeZero())
+		Expect(messages).To(BeZero())
+		Expect(stored.Seats).To(BeEmpty())
 	})
 })

@@ -20,25 +20,40 @@ type StartRoundInput struct {
 	GuestIP netip.Addr
 }
 
-// StartRound 校验并驱动一轮私聊应答。
+// seat 是本轮已定下的一席。
+type seat struct {
+	number int
+	sage   SageProfile
+}
+
+// StartRound 校验并驱动一轮应答：私聊一位，群聊按座位顺序逐位。
 type StartRound struct {
 	repository Repository
 	sages      SageDirectory
 	profiles   ProfileGate
 	generator  Generator
+	matcher    SeatMatcher
 	clock      Clock
 	quota      RoundQuota
 }
 
-// NewStartRound 装配开轮用例。profiles 是账号的资料门槛，quota 是游客的次数闸门。
-func NewStartRound(repository Repository, sages SageDirectory, profiles ProfileGate, generator Generator, clock Clock, quota RoundQuota) *StartRound {
+// NewStartRound 装配开轮用例。profiles 是账号的资料门槛，matcher 挑群聊阵容，quota 是游客的次数闸门。
+func NewStartRound(
+	repository Repository,
+	sages SageDirectory,
+	profiles ProfileGate,
+	generator Generator,
+	matcher SeatMatcher,
+	clock Clock,
+	quota RoundQuota,
+) *StartRound {
 	return &StartRound{
 		repository: repository, sages: sages, profiles: profiles,
-		generator: generator, clock: clock, quota: quota,
+		generator: generator, matcher: matcher, clock: clock, quota: quota,
 	}
 }
 
-// Execute 落库本轮与两条消息，把上游分片转成事件；流开始后的失败以事件收尾。
+// Execute 定下阵容、落库本轮与全部应答占位，再按座位顺序逐位生成；流开始后的失败以事件收尾。
 func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink EventSink) error {
 	if input.Trigger != conversation.TriggerQuestion {
 		return ErrUnsupportedTrigger
@@ -51,22 +66,15 @@ func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink E
 		return ErrInvalidInput
 	}
 
-	item, found, err := uc.repository.GetConversation(ctx, input.ConversationID)
+	current, found, err := uc.repository.GetConversation(ctx, input.ConversationID)
 	if err != nil {
 		return err
 	}
-	if !found || !item.BelongsTo(input.Owner) {
+	if !found || !current.BelongsTo(input.Owner) {
 		return ErrConversationNotFound
 	}
-	if item.Kind != conversation.KindSingle {
+	if current.Kind != conversation.KindSingle && current.Kind != conversation.KindGroup {
 		return ErrUnsupportedKind
-	}
-	if item.SageID == nil {
-		return ErrUnsupportedKind
-	}
-	sage, err := uc.sages.OnlineSage(ctx, *item.SageID)
-	if err != nil {
-		return err
 	}
 
 	if input.Owner.Type == conversation.OwnerAccount {
@@ -79,24 +87,29 @@ func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink E
 		}
 	}
 
-	if _, exists, err := uc.repository.FindRoundByRequestID(ctx, item.ID, input.RequestID); err != nil {
+	if _, exists, err := uc.repository.FindRoundByRequestID(ctx, current.ID, input.RequestID); err != nil {
 		return err
 	} else if exists {
 		return ErrRoundInProgress
 	}
-	if generating, err := uc.repository.HasGeneratingRound(ctx, item.ID); err != nil {
+	if generating, err := uc.repository.HasGeneratingRound(ctx, current.ID); err != nil {
 		return err
 	} else if generating {
 		return ErrRoundInProgress
 	}
-	if err := uc.quota.Consume(ctx, item, input.GuestIP); err != nil {
+	seats, err := uc.resolveSeats(ctx, current, userInput)
+	if err != nil {
+		return err
+	}
+
+	if err := uc.quota.Consume(ctx, current, input.GuestIP); err != nil {
 		return err
 	}
 
 	now := uc.clock.Now()
 	round := conversation.Round{
 		ID:             NewID(),
-		ConversationID: item.ID,
+		ConversationID: current.ID,
 		RequestID:      input.RequestID,
 		Trigger:        input.Trigger,
 		UserInput:      userInput,
@@ -106,55 +119,178 @@ func (uc *StartRound) Execute(ctx context.Context, input StartRoundInput, sink E
 	}
 	userMessage := conversation.Message{
 		ID:             NewID(),
-		ConversationID: item.ID,
+		ConversationID: current.ID,
 		RoundID:        round.ID,
 		Role:           conversation.RoleUser,
 		Content:        userInput,
 		Status:         conversation.MessageDone,
 		CreatedAt:      now,
 	}
-	seat := 1
-	reply := conversation.Message{
-		ID:             NewID(),
-		ConversationID: item.ID,
-		RoundID:        round.ID,
-		Role:           conversation.RoleSage,
-		SageID:         item.SageID,
-		SeatOrder:      &seat,
-		Content:        "",
-		Status:         conversation.MessageThinking,
-		CreatedAt:      now,
+	replies := make([]conversation.Message, len(seats))
+	for index, item := range seats {
+		number := item.number
+		sageID := item.sage.ID
+		replies[index] = conversation.Message{
+			ID:             NewID(),
+			ConversationID: current.ID,
+			RoundID:        round.ID,
+			Role:           conversation.RoleSage,
+			SageID:         &sageID,
+			SeatOrder:      &number,
+			Content:        "",
+			Status:         conversation.MessageThinking,
+			CreatedAt:      now,
+		}
 	}
 
-	storedRound, storedUser, storedReply, err := uc.repository.CreateRound(ctx, round, userMessage, reply)
+	var (
+		storedRound   conversation.Round
+		storedUser    conversation.Message
+		storedReplies []conversation.Message
+	)
+	if current.Kind == conversation.KindGroup {
+		seatIDs := make([]int, len(seats))
+		for index := range seats {
+			seatIDs[index] = seats[index].sage.ID
+		}
+		storedRound, storedUser, storedReplies, err = uc.repository.CreateGroupRound(ctx, round, userMessage, replies, seatIDs)
+	} else {
+		var storedReply conversation.Message
+		storedRound, storedUser, storedReply, err = uc.repository.CreateRound(ctx, round, userMessage, replies[0])
+		storedReplies = []conversation.Message{storedReply}
+	}
 	if err != nil {
 		return err
 	}
 
 	if err := sink.Ack(storedRound.ID, storedRound.Seq, storedUser.ID); err != nil {
-		uc.endEarly(ctx, storedReply.ID, storedRound.ID)
+		uc.abort(ctx, storedReplies, storedRound.ID)
 		return nil
 	}
-
-	return uc.stream(ctx, storedReply, storedRound, sage, userInput, sink)
+	if current.Kind == conversation.KindGroup {
+		assignments := make([]SeatAssignment, len(seats))
+		for index, item := range seats {
+			assignments[index] = SeatAssignment{Seat: item.number, SageID: item.sage.ID}
+		}
+		if err := sink.Seats(assignments); err != nil {
+			uc.abort(ctx, storedReplies, storedRound.ID)
+			return nil
+		}
+	}
+	return uc.streamSeats(ctx, storedRound, storedReplies, seats, userInput, current.Kind == conversation.KindGroup, sink)
 }
 
-func (uc *StartRound) stream(
+// resolveSeats 返回本轮阵容：私聊固定一位；群聊已有阵容就沿用，否则按话题一次选出。
+func (uc *StartRound) resolveSeats(ctx context.Context, item conversation.Conversation, topic string) ([]seat, error) {
+	switch item.Kind {
+	case conversation.KindSingle:
+		if item.SageID == nil {
+			return nil, ErrUnsupportedKind
+		}
+		sage, err := uc.sages.OnlineSage(ctx, *item.SageID)
+		if err != nil {
+			return nil, err
+		}
+		return []seat{{number: 1, sage: sage}}, nil
+	case conversation.KindGroup:
+		return uc.groupSeats(ctx, item, topic)
+	default:
+		return nil, ErrUnsupportedKind
+	}
+}
+
+func (uc *StartRound) groupSeats(ctx context.Context, item conversation.Conversation, topic string) ([]seat, error) {
+	if len(item.Seats) >= conversation.MinSeats {
+		seats := make([]seat, 0, len(item.Seats))
+		for index, id := range item.Seats {
+			sage, err := uc.sages.OnlineSage(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			seats = append(seats, seat{number: index + 1, sage: sage})
+		}
+		return seats, nil
+	}
+
+	candidates, err := uc.sages.OnlineSages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	chosen, err := uc.matcher.MatchSeats(ctx, MatchRequest{Topic: topic, Candidates: candidates})
+	if err != nil {
+		return nil, err
+	}
+
+	byID := make(map[int]SageProfile, len(candidates))
+	for _, profile := range candidates {
+		byID[profile.ID] = profile
+	}
+	seats := make([]seat, 0, conversation.MaxSeats)
+	seen := make(map[int]bool, len(chosen))
+	for _, id := range chosen {
+		profile, ok := byID[id]
+		if !ok || seen[id] {
+			continue
+		}
+		seen[id] = true
+		seats = append(seats, seat{number: len(seats) + 1, sage: profile})
+		if len(seats) == conversation.MaxSeats {
+			break
+		}
+	}
+	if len(seats) < conversation.MinSeats {
+		return nil, ErrMatchEmpty
+	}
+	return seats, nil
+}
+
+// streamSeats 按座位顺序逐位生成；任何一位没走完就停在本轮暂停。
+func (uc *StartRound) streamSeats(
+	ctx context.Context,
+	round conversation.Round,
+	replies []conversation.Message,
+	seats []seat,
+	userInput string,
+	announce bool,
+	sink EventSink,
+) error {
+	for index, item := range seats {
+		reply := replies[index]
+		if announce {
+			if err := sink.SeatStart(reply.ID, item.number, item.sage.ID); err != nil {
+				uc.abort(ctx, replies[index:], round.ID)
+				return nil
+			}
+		}
+		if !uc.streamSeat(ctx, reply, item.sage, userInput, sink) {
+			return nil
+		}
+	}
+
+	at := uc.clock.Now()
+	if err := uc.repository.SettleRound(ctx, round.ID, conversation.RoundSettled, 0, at); err != nil {
+		uc.pause(ctx, round.ID)
+		uc.fail(sink, "UPSTREAM_FAILED", "这一轮没接住，已写的内容都留着。")
+		return nil
+	}
+	return sink.RoundSettled(round.ID, conversation.RoundSettled, 0)
+}
+
+// streamSeat 生成一位的正文；返回 false 表示本轮停在这里。
+func (uc *StartRound) streamSeat(
 	ctx context.Context,
 	reply conversation.Message,
-	round conversation.Round,
 	sage SageProfile,
 	userInput string,
 	sink EventSink,
-) error {
+) bool {
 	upstreamCtx, cancelUpstream := context.WithCancel(ctx)
 	defer cancelUpstream()
 
 	stream, err := uc.generator.Generate(upstreamCtx, GenerateRequest{Sage: sage, Input: userInput})
 	if err != nil {
-		uc.endEarly(ctx, reply.ID, round.ID)
-		uc.fail(sink, "UPSTREAM_FAILED", "这一轮没接住，已写的内容都留着。")
-		return nil
+		uc.cutSeat(ctx, reply, nil, sink, true)
+		return false
 	}
 
 	var firstTextAt *time.Time
@@ -162,15 +298,15 @@ func (uc *StartRound) stream(
 		select {
 		case <-ctx.Done():
 			cancelUpstream()
-			uc.endEarly(ctx, reply.ID, round.ID)
-			return nil
+			uc.abort(ctx, []conversation.Message{reply}, reply.RoundID)
+			return false
 		case delta, ok := <-stream:
 			if !ok {
-				return uc.finish(ctx, reply, round, firstTextAt, sink)
+				return uc.finishSeat(ctx, reply, firstTextAt, sink)
 			}
 			if delta.Err != nil {
-				uc.cut(ctx, reply, round, firstTextAt, sink)
-				return nil
+				uc.cutSeat(ctx, reply, firstTextAt, sink, true)
+				return false
 			}
 			if delta.Text == "" {
 				continue
@@ -179,74 +315,87 @@ func (uc *StartRound) stream(
 				at := uc.clock.Now()
 				if err := uc.repository.MarkMessageSpeaking(ctx, reply.ID, at); err != nil {
 					cancelUpstream()
-					uc.cut(ctx, reply, round, nil, sink)
-					return nil
+					uc.cutSeat(ctx, reply, nil, sink, true)
+					return false
 				}
 				firstTextAt = &at
 			}
 			if err := uc.repository.AppendMessageText(ctx, reply.ID, delta.Text); err != nil {
 				cancelUpstream()
-				uc.cut(ctx, reply, round, firstTextAt, sink)
-				return nil
+				uc.cutSeat(ctx, reply, firstTextAt, sink, true)
+				return false
 			}
 			if err := sink.Delta(reply.ID, delta.Text); err != nil {
 				cancelUpstream()
-				uc.endEarly(ctx, reply.ID, round.ID)
-				return nil
+				uc.abort(ctx, []conversation.Message{reply}, reply.RoundID)
+				return false
 			}
 		}
 	}
 }
 
-func (uc *StartRound) finish(
+func (uc *StartRound) finishSeat(
 	ctx context.Context,
 	reply conversation.Message,
-	round conversation.Round,
 	firstTextAt *time.Time,
 	sink EventSink,
-) error {
+) bool {
 	if firstTextAt == nil {
-		uc.cut(ctx, reply, round, nil, sink)
-		return nil
+		uc.cutSeat(ctx, reply, nil, sink, true)
+		return false
 	}
-	at := uc.clock.Now()
 	if err := uc.repository.FinalizeMessage(ctx, reply.ID, conversation.MessageDone); err != nil {
-		uc.cut(ctx, reply, round, firstTextAt, sink)
-		return nil
-	}
-	if err := uc.repository.SettleRound(ctx, round.ID, conversation.RoundSettled, 0, at); err != nil {
-		uc.cut(ctx, reply, round, firstTextAt, sink)
-		return nil
+		uc.cutSeat(ctx, reply, firstTextAt, sink, true)
+		return false
 	}
 	if err := sink.SeatDone(reply.ID, conversation.MessageDone, firstTextAt); err != nil {
-		return nil
+		uc.pause(ctx, reply.RoundID)
+		return false
 	}
-	return sink.RoundSettled(round.ID, conversation.RoundSettled, 0)
+	return true
 }
 
-func (uc *StartRound) cut(
+func (uc *StartRound) cutSeat(
 	ctx context.Context,
 	reply conversation.Message,
-	round conversation.Round,
 	firstTextAt *time.Time,
 	sink EventSink,
-) {
-	uc.endEarly(ctx, reply.ID, round.ID)
+	notify bool,
+) bool {
+	uc.abort(ctx, []conversation.Message{reply}, reply.RoundID)
 	if err := sink.SeatDone(reply.ID, conversation.MessageCut, firstTextAt); err != nil {
-		return
+		return false
 	}
-	uc.fail(sink, "UPSTREAM_FAILED", "这一轮没接住，已写的内容都留着。")
+	if notify {
+		uc.fail(sink, "UPSTREAM_FAILED", "这一轮没接住，已写的内容都留着。")
+	}
+	return false
 }
 
 func (uc *StartRound) fail(sink EventSink, code, message string) {
 	_ = sink.Failure(code, message)
 }
 
-// endEarly 在请求上下文已取消时也能完成定稿，因此换一个不受取消影响的上下文。
-func (uc *StartRound) endEarly(ctx context.Context, messageID, roundID string) {
+// abort 在客户端已断开或事件发不出去时，把本轮占位定稿为中断并暂停。
+func (uc *StartRound) abort(ctx context.Context, replies []conversation.Message, roundID string) {
+	uc.endEarly(ctx, replies)
+	if roundID != "" {
+		uc.pause(ctx, roundID)
+	}
+}
+
+// pause 把一轮停在暂停态，等待后续议题接续。
+func (uc *StartRound) pause(ctx context.Context, roundID string) {
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	now := uc.clock.Now()
-	_ = uc.repository.FinalizeMessage(writeCtx, messageID, conversation.MessageCut)
-	_ = uc.repository.PauseRound(writeCtx, roundID, now)
+	_ = uc.repository.PauseRound(writeCtx, roundID, uc.clock.Now())
+}
+
+// endEarly 在请求上下文已取消时也能完成定稿，因此换一个不受取消影响的上下文。
+func (uc *StartRound) endEarly(ctx context.Context, replies []conversation.Message) {
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	for _, reply := range replies {
+		_ = uc.repository.FinalizeMessage(writeCtx, reply.ID, conversation.MessageCut)
+	}
 }

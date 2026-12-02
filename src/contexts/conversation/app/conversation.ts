@@ -31,6 +31,7 @@ export type ContinueRoundArguments = {
 
 export type ConversationPort = {
   openSingle(sageId: number, signal: AbortSignal): Promise<ConversationSummary>;
+  openGroup(signal: AbortSignal): Promise<ConversationSummary>;
   listMessages(
     conversationId: string,
     signal: AbortSignal,
@@ -44,6 +45,7 @@ export type ConversationErrorCode =
   | 'sage-offline'
   | 'not-found'
   | 'round-in-progress'
+  | 'match-empty'
   | 'round-not-paused'
   | 'message-not-found'
   | 'invalid-input'

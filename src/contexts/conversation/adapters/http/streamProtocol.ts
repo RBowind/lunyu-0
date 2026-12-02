@@ -11,6 +11,15 @@ const ackSchema = z.object({
   userMessageId: z.string().min(1),
 });
 
+const seatAssignmentSchema = z.object({
+  seat: z.number().int().positive(),
+  sageId: z.number().int().positive(),
+});
+
+const seatsSchema = z.object({
+  seats: z.array(seatAssignmentSchema),
+});
+
 const seatStartSchema = z.object({
   messageId: z.string().min(1),
   seat: z.number().int().positive(),
@@ -52,6 +61,11 @@ export function parseStreamEvent(raw: RawSseEvent): StreamEvent | null {
       const parsed = ackSchema.safeParse(payload);
       if (!parsed.success) break;
       return { type: 'ack', ...parsed.data };
+    }
+    case 'seats': {
+      const parsed = seatsSchema.safeParse(payload);
+      if (!parsed.success) break;
+      return { type: 'seats', seats: parsed.data.seats };
     }
     case 'seat_start': {
       const parsed = seatStartSchema.safeParse(payload);

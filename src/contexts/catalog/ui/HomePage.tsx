@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router';
 import logoUrl from '../../../../design/source/assets/lunyu-logo.png';
 import { BalanceBadge, useSignIn, useViewer } from '../../account/ui';
 import { isQuotaInsufficient } from '../../account/domain/viewer';
@@ -50,6 +51,7 @@ function WallNotice({
 }
 
 export function HomePage() {
+  const navigate = useNavigate();
   const viewer = useViewer();
   const signIn = useSignIn();
   const directory = useSageDirectory();
@@ -83,6 +85,11 @@ export function HomePage() {
     setExpanded((value) => !value);
   };
 
+  const openCompose = () => {
+    if (quotaInsufficient) return;
+    void navigate('/group/new');
+  };
+
   const showUnavailable = () => {
     setNotice({ id: Date.now(), text: '这位智者暂时不在' });
   };
@@ -97,8 +104,12 @@ export function HomePage() {
             <p className="ly-home__lede">43 位智者。一对一深聊用来想清楚，多智者同桌用来看全面。</p>
           </section>
 
-          {/* 输入位跳提题页属于议题 10；鱼元不足时点它打开补额抽屉属于额度议题。 */}
-          <button className={quotaInsufficient ? 'ly-ask is-dashed' : 'ly-ask'} type="button">
+          {/* 鱼元不足时点输入位打开补额抽屉属于额度议题；这里不改动那条路径。 */}
+          <button
+            className={quotaInsufficient ? 'ly-ask is-dashed' : 'ly-ask'}
+            type="button"
+            onClick={openCompose}
+          >
             <span className="ly-ask__text">
               {quotaInsufficient ? '鱼元用完了，补额后可以继续' : '先写一句你想聊的话题'}
             </span>
@@ -125,7 +136,11 @@ export function HomePage() {
             </div>
           )}
 
-          <RoundTableCard seats={seats} quotaInsufficient={quotaInsufficient} />
+          <RoundTableCard
+            seats={seats}
+            quotaInsufficient={quotaInsufficient}
+            onStart={openCompose}
+          />
 
           <section className="ly-section">
             {hasDirectory && data !== undefined ? (
