@@ -394,6 +394,21 @@ var _ = Describe("会话接口", func() {
 		_ = before
 	})
 
+	It("limit 超过上限时返回 400 INVALID_INPUT", func() {
+		request, err := http.NewRequest(http.MethodGet,
+			api.URL+"/api/v1/conversations/conv-1/messages?limit=101", nil)
+		Expect(err).NotTo(HaveOccurred())
+		request.Header.Set("Authorization", "Bearer dev:demo")
+		response, err := http.DefaultClient.Do(request)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
+		var body map[string]any
+		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
+		Expect(body["code"]).To(Equal("INVALID_INPUT"))
+	})
+
 	It("会话不属于当前归属方时返回 404", func() {
 		request, err := http.NewRequest(http.MethodGet, api.URL+"/api/v1/conversations/conv-1/messages", nil)
 		Expect(err).NotTo(HaveOccurred())

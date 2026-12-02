@@ -38,20 +38,20 @@ func NewListMessages(repository Repository) *ListMessages {
 
 // Execute 返回归属方名下会话的一页消息。
 func (uc *ListMessages) Execute(ctx context.Context, input ListMessagesInput) (MessagePage, error) {
+	limit := input.Limit
+	switch {
+	case limit < 0 || limit > maxPageSize:
+		return MessagePage{}, ErrInvalidInput
+	case limit == 0:
+		limit = defaultPageSize
+	}
+
 	item, found, err := uc.repository.GetConversation(ctx, input.ConversationID)
 	if err != nil {
 		return MessagePage{}, err
 	}
 	if !found || !item.BelongsTo(input.Owner) {
 		return MessagePage{}, ErrConversationNotFound
-	}
-
-	limit := input.Limit
-	if limit <= 0 {
-		limit = defaultPageSize
-	}
-	if limit > maxPageSize {
-		limit = maxPageSize
 	}
 
 	items, err := uc.repository.ListMessages(ctx, input.ConversationID, input.Before, limit+1)
