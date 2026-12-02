@@ -95,3 +95,52 @@ test('登录后开一轮群聊：同一时刻只有一处正在说，每位一�
   const after = fishOf(await page.locator('.ly-balance').textContent());
   expect(after).toBe(before - 40 * seats);
 });
+
+test('轮结清后追问沿用原阵容，点名只让被点者答一条', async ({ page }) => {
+  test.setTimeout(240_000);
+
+  await useExitIP(page);
+  await signIn(page);
+  await page.goto('/');
+  await page.locator('.ly-ask').click();
+  await expect(page).toHaveURL(/\/group\/new$/);
+  await page
+    .getByRole('textbox', { name: '先写一句你想聊的话题' })
+    .fill('一个人怎样才算真的把一件事想清楚了？');
+  await page.getByRole('button', { name: '开一场' }).click();
+
+  const roster = page.locator('.ly-roster__count');
+  await expect(roster).toBeVisible({ timeout: 20_000 });
+  const seats = Number(/\d+/.exec((await roster.textContent()) ?? '')?.[0] ?? '0');
+  expect(seats).toBeGreaterThanOrEqual(3);
+
+  await watchSeatLabels(page);
+  const afterFirst = fishOf(await page.locator('.ly-balance').textContent());
+  await expect(page.locator('.ly-turn')).toHaveCount(seats);
+
+  // 追问：阵容不变，全部座位重新应答，按轮末条数扣费。
+  await page.getByRole('textbox', { name: '发送' }).fill('那要怎样才算想清楚？');
+  await page.getByRole('button', { name: '发送' }).click();
+  await watchSeatLabels(page);
+  await expect(page.locator('.ly-turn')).toHaveCount(seats * 2);
+  const afterFollowup = fishOf(await page.locator('.ly-balance').textContent());
+  expect(afterFollowup).toBe(afterFirst - 40 * seats);
+
+  // 点名：浮层只列当轮阵容，只有被点者答一条。
+  await page.getByRole('button', { name: '点名一位智者' }).click();
+  const sheet = page.getByRole('dialog', { name: '点名一位智者' });
+  await expect(sheet).toBeVisible();
+  const names = await sheet.locator('.ly-sage__name').allTextContents();
+  expect(names).toHaveLength(seats);
+  const picked = names[0] ?? '';
+  await sheet.locator('.ly-sage').first().click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('.ly-chip')).toContainText(`@${picked}`);
+
+  await page.getByRole('textbox', { name: '发送' }).fill('换你来答这一问。');
+  await page.getByRole('button', { name: '发送' }).click();
+  await watchSeatLabels(page);
+  await expect(page.locator('.ly-turn')).toHaveCount(seats * 2 + 1);
+  expect(fishOf(await page.locator('.ly-balance').textContent())).toBe(afterFollowup - 40);
+});
+

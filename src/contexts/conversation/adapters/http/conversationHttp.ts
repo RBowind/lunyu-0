@@ -191,7 +191,10 @@ export function createHttpConversationPort(options: HttpConversationOptions): Co
           body: JSON.stringify({
             requestId: arguments_.requestId,
             input: arguments_.input,
-            trigger: 'question',
+            trigger: arguments_.trigger ?? 'question',
+            ...(arguments_.mentionSageId === undefined
+              ? {}
+              : { mentionSageId: arguments_.mentionSageId }),
           }),
         },
       );

@@ -64,15 +64,24 @@ type SeatSpeech struct {
 	Text     string
 }
 
+// RoundContext 是追问与点名带给生成方的上一轮上下文：上一轮的话题与当轮阵容。
+type RoundContext struct {
+	Trigger conversation.Trigger
+	Topic   string
+	Seats   []string
+}
+
 // GenerateRequest 是一次生成所需的人格与输入。
 // Written 是续写前已经保存的正文，生成方从这段正文之后接着写。
 // Earlier 是本轮前面各席已落定的正文，按座位顺序排列，群聊顺序生成时逐席累加。
+// Context 只在追问与点名时出现，带上上一轮的话题与当轮阵容。
 type GenerateRequest struct {
 	Sage    SageProfile
 	Input   string
 	Written string
 	Earlier []SeatSpeech
 	History []conversation.Message
+	Context *RoundContext
 }
 
 // Generator 是文本生成端口，流式返回正文分片。
@@ -86,6 +95,7 @@ type Repository interface {
 	CreateConversation(ctx context.Context, item conversation.Conversation) error
 	GetConversation(ctx context.Context, id string) (conversation.Conversation, bool, error)
 
+	LatestRound(ctx context.Context, conversationID string) (conversation.Round, bool, error)
 	FindRoundByRequestID(ctx context.Context, conversationID, requestID string) (conversation.Round, bool, error)
 	GetRound(ctx context.Context, roundID string) (conversation.Round, bool, error)
 	GetMessage(ctx context.Context, messageID string) (conversation.Message, bool, error)

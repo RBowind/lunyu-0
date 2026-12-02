@@ -43,6 +43,9 @@ type fakeRepository struct {
 	groupRoundCalls   int
 	createdGroupSeats [][]int
 	groupReplies      [][]conversation.Message
+	latestRound       conversation.Round
+	latestRoundFound  bool
+	latestRoundCalls  []string
 }
 
 type listCall struct {
@@ -86,6 +89,14 @@ func (f *fakeRepository) GetConversation(_ context.Context, id string) (conversa
 		return f.conversation, true, nil
 	}
 	return conversation.Conversation{}, false, nil
+}
+
+func (f *fakeRepository) LatestRound(_ context.Context, conversationID string) (conversation.Round, bool, error) {
+	f.latestRoundCalls = append(f.latestRoundCalls, conversationID)
+	if !f.latestRoundFound {
+		return conversation.Round{}, false, nil
+	}
+	return f.latestRound, true, nil
 }
 
 func (f *fakeRepository) FindRoundByRequestID(_ context.Context, conversationID, requestID string) (conversation.Round, bool, error) {

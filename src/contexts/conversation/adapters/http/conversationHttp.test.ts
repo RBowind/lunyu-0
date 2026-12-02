@@ -172,6 +172,47 @@ describe('会话 HTTP 适配器', () => {
     expect(body).toEqual({ requestId: 'req-1', input: '问一句', trigger: 'question' });
   });
 
+  it('追问与点名的请求体带上 trigger，点名再带被点者', async () => {
+    const { port, calls } = makePort(() =>
+      sseResponse([
+        'event: seat_start\ndata: {"messageId":"m2","seat":2,"sageId":4}\n\n',
+        'event: round_settled\ndata: {"roundId":"r2","status":"settled","chargedCount":1,"balanceFish":9960}\n\n',
+      ]),
+    );
+
+    for await (const event of port.startRound({
+      conversationId: 'c1',
+      requestId: 'req-1',
+      input: '接着问',
+      trigger: 'followup',
+      signal,
+    })) {
+      void event;
+    }
+    for await (const event of port.startRound({
+      conversationId: 'c1',
+      requestId: 'req-2',
+      input: '你怎么看',
+      trigger: 'mention',
+      mentionSageId: 4,
+      signal,
+    })) {
+      void event;
+    }
+
+    expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({
+      requestId: 'req-1',
+      input: '接着问',
+      trigger: 'followup',
+    });
+    expect(JSON.parse(calls[1]?.init?.body as string)).toEqual({
+      requestId: 'req-2',
+      input: '你怎么看',
+      trigger: 'mention',
+      mentionSageId: 4,
+    });
+  });
+
   it('余额不足一条时映射为 quota-insufficient', async () => {
     const { port } = makePort(() =>
       jsonResponse({ code: 'QUOTA_INSUFFICIENT', message: '鱼元余额不足' }, 409),

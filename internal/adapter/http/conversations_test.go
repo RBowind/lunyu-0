@@ -39,6 +39,8 @@ type fakeStore struct {
 	settled       map[string]conversation.RoundStatus
 	charged       map[string]int
 	resumed       []string
+	latestRound      conversation.Round
+	latestRoundFound bool
 }
 
 func newFakeStore() *fakeStore {
@@ -76,6 +78,12 @@ func (s *fakeStore) GetConversation(_ context.Context, id string) (conversation.
 	defer s.mu.Unlock()
 	item, ok := s.conversations[id]
 	return item, ok, nil
+}
+
+func (s *fakeStore) LatestRound(_ context.Context, _ string) (conversation.Round, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.latestRound, s.latestRoundFound, nil
 }
 
 func (s *fakeStore) FindRoundByRequestID(_ context.Context, conversationID, requestID string) (conversation.Round, bool, error) {
@@ -251,12 +259,16 @@ func (s *fakeStore) settledCount() int {
 type staticSages struct {
 	profile app.SageProfile
 	online  []app.SageProfile
+	byID    map[int]app.SageProfile
 	err     error
 }
 
-func (s staticSages) OnlineSage(_ context.Context, _ int) (app.SageProfile, error) {
+func (s staticSages) OnlineSage(_ context.Context, sageID int) (app.SageProfile, error) {
 	if s.err != nil {
 		return app.SageProfile{}, s.err
+	}
+	if profile, ok := s.byID[sageID]; ok {
+		return profile, nil
 	}
 	if s.profile.ID == 0 {
 		for _, profile := range s.online {
@@ -1100,9 +1112,27 @@ var _ = Describe("群聊接口", func() {
 	}
 
 	newGroupAPI := func(matcher app.SeatMatcher) *httptest.Server {
-		return newConversationAPI(store, staticSages{online: online},
+		byID := map[int]app.SageProfile{}
+		for _, profile := range online {
+			byID[profile.ID] = profile
+		}
+		return newConversationAPI(store, staticSages{online: online, byID: byID},
 			staticProfiles{completed: true},
 			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}), matcher)
+	}
+
+	// seedSettledRound 布置一场已经开过一轮的群聊：阵容定下，上一轮的话题可查。
+	seedSettledRound := func(seats []int, topic string) {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		group := store.conversations["conv-group"]
+		group.Seats = seats
+		store.conversations["conv-group"] = group
+		store.latestRound = conversation.Round{
+			ID: "round-prev", ConversationID: "conv-group", Seq: 1, RequestID: "req-prev",
+			Trigger: conversation.TriggerQuestion, UserInput: topic, Status: conversation.RoundSettled,
+		}
+		store.latestRoundFound = true
 	}
 
 	BeforeEach(func() {
@@ -1287,5 +1317,142 @@ var _ = Describe("群聊接口", func() {
 		Expect(rounds).To(BeZero())
 		Expect(messages).To(BeZero())
 		Expect(stored.Seats).To(BeEmpty())
+	})
+
+	It("追问沿用当轮阵容：不发阵容，全部座位重新应答，按条扣费", func() {
+		seedSettledRound([]int{3, 4, 1}, "一个人怎样才算真的把一件事想清楚了？")
+
+		response, err := postJSON(api.URL+"/api/v1/conversations/conv-group/rounds",
+			`{"requestId":"req-followup","input":"那要怎么做到？","trigger":"followup"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusOK))
+		events, err := readSSE(response)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(events[0].Name).To(Equal("ack"))
+		Expect(events[1].Name).To(Equal("seat_start"))
+
+		var started []map[string]any
+		for _, event := range events {
+			Expect(event.Name).NotTo(Equal("seats"))
+			if event.Name == "seat_start" {
+				started = append(started, event.Data)
+			}
+		}
+		Expect(started).To(HaveLen(3))
+		Expect(started[0]["sageId"]).To(BeNumerically("==", 3))
+		Expect(started[1]["sageId"]).To(BeNumerically("==", 4))
+		Expect(started[2]["sageId"]).To(BeNumerically("==", 1))
+
+		last := events[len(events)-1]
+		Expect(last.Name).To(Equal("round_settled"))
+		Expect(last.Data["chargedCount"]).To(BeNumerically("==", 3))
+		Expect(last.Data["balanceFish"]).To(BeNumerically("==", 10_000-40*3))
+
+		store.mu.Lock()
+		stored := store.conversations["conv-group"]
+		var storedRound conversation.Round
+		for _, item := range store.rounds {
+			storedRound = item
+		}
+		store.mu.Unlock()
+		Expect(stored.Seats).To(Equal([]int{3, 4, 1}))
+		Expect(storedRound.Trigger).To(Equal(conversation.TriggerFollowup))
+	})
+
+	It("点名只由被点的一位应答一次，阵容不变也不新增座位", func() {
+		seedSettledRound([]int{3, 4, 1}, "一个人怎样才算真的把一件事想清楚了？")
+
+		response, err := postJSON(api.URL+"/api/v1/conversations/conv-group/rounds",
+			`{"requestId":"req-mention","input":"老子，你怎么看？","trigger":"mention","mentionSageId":4}`,
+			accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusOK))
+		events, err := readSSE(response)
+		Expect(err).NotTo(HaveOccurred())
+
+		var started []map[string]any
+		for _, event := range events {
+			Expect(event.Name).NotTo(Equal("seats"))
+			if event.Name == "seat_start" {
+				started = append(started, event.Data)
+			}
+		}
+		Expect(started).To(HaveLen(1))
+		Expect(started[0]["sageId"]).To(BeNumerically("==", 4))
+		Expect(started[0]["seat"]).To(BeNumerically("==", 2))
+
+		last := events[len(events)-1]
+		Expect(last.Name).To(Equal("round_settled"))
+		Expect(last.Data["chargedCount"]).To(BeNumerically("==", 1))
+		Expect(last.Data["balanceFish"]).To(BeNumerically("==", 10_000-40))
+
+		store.mu.Lock()
+		stored := store.conversations["conv-group"]
+		var storedRound conversation.Round
+		for _, item := range store.rounds {
+			storedRound = item
+		}
+		store.mu.Unlock()
+		Expect(stored.Seats).To(Equal([]int{3, 4, 1}))
+		Expect(storedRound.Trigger).To(Equal(conversation.TriggerMention))
+		Expect(storedRound.MentionSageID).NotTo(BeNil())
+		Expect(*storedRound.MentionSageID).To(Equal(4))
+	})
+
+	It("被点的不在当轮阵容里时返回 400 INVALID_INPUT，且该轮不落库不扣费", func() {
+		seedSettledRound([]int{3, 4, 1}, "一个人怎样才算真的把一件事想清楚了？")
+
+		response, err := postJSON(api.URL+"/api/v1/conversations/conv-group/rounds",
+			`{"requestId":"req-mention","input":"庄子，你怎么看？","trigger":"mention","mentionSageId":6}`,
+			accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
+		var body map[string]any
+		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
+		Expect(body["code"]).To(Equal("INVALID_INPUT"))
+		Expect(body["message"]).To(Equal("被点者不在这一轮的阵容里"))
+
+		store.mu.Lock()
+		rounds := len(store.rounds)
+		charged := len(store.charged)
+		store.mu.Unlock()
+		Expect(rounds).To(BeZero())
+		Expect(charged).To(BeZero())
+	})
+
+	It("点名不带被点者时返回 400 INVALID_INPUT", func() {
+		seedSettledRound([]int{3, 4, 1}, "一个人怎样才算真的把一件事想清楚了？")
+
+		response, err := postJSON(api.URL+"/api/v1/conversations/conv-group/rounds",
+			`{"requestId":"req-mention","input":"你怎么看？","trigger":"mention"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
+		var body map[string]any
+		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
+		Expect(body["code"]).To(Equal("INVALID_INPUT"))
+	})
+
+	It("私聊不接受追问与点名，仍返回 400 UNSUPPORTED_REQUEST", func() {
+		store.mu.Lock()
+		store.conversations["conv-1"] = singleRow()
+		store.mu.Unlock()
+
+		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
+			`{"requestId":"req-followup","input":"那要怎么做到？","trigger":"followup"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
+		var body map[string]any
+		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
+		Expect(body["code"]).To(Equal("UNSUPPORTED_REQUEST"))
 	})
 })
