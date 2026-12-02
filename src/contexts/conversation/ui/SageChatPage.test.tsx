@@ -1,14 +1,15 @@
 /* eslint-disable testing-library/no-node-access -- 流式正文按帧采样，没有稳定的可访问查询。 */
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDirectoryPayload } from '../../../test/fixtures/catalog';
 import { renderApp } from '../../../test/renderApp';
 import { server } from '../../../test/server';
 import {
   ConversationError,
   type ConversationPort,
+  type MessagePageQuery,
   type StartRoundArguments,
 } from '../app/conversation';
 import type { Message, MessagePage } from '../domain/message';
@@ -43,23 +44,27 @@ function delay(milliseconds: number): Promise<void> {
 }
 
 type FakePortOptions = {
-  readonly messages?: () => MessagePage | Promise<MessagePage>;
+  readonly messages?: (query?: MessagePageQuery) => MessagePage | Promise<MessagePage>;
   readonly events?: readonly StreamEvent[];
   readonly delayMs?: number;
   readonly onRound?: (arguments_: StartRoundArguments) => void;
   readonly onEmit?: (event: StreamEvent) => void;
+  readonly onOpen?: (sageId: number) => void;
+  readonly onList?: (query?: MessagePageQuery) => void;
   readonly openError?: ConversationError;
 };
 
 function createFakePort(options: FakePortOptions): ConversationPort {
   return {
-    openSingle() {
+    openSingle(sageId: number) {
+      options.onOpen?.(sageId);
       if (options.openError !== undefined) return Promise.reject(options.openError);
       return Promise.resolve({ conversationId, kind: 'single', seats: null, created: true });
     },
-    async listMessages() {
+    async listMessages(_conversationId, _signal, query) {
+      options.onList?.(query);
       if (options.messages === undefined) return emptyPage();
-      return options.messages();
+      return options.messages(query);
     },
     async *startRound(arguments_: StartRoundArguments): AsyncIterable<StreamEvent> {
       options.onRound?.(arguments_);
@@ -73,6 +78,21 @@ function createFakePort(options: FakePortOptions): ConversationPort {
   };
 }
 
+function sizedPage(from: number, count: number, hasMore: boolean): MessagePage {
+  const items: Message[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const seq = from + count - 1 - index;
+    items.push({
+      id: `m-${String(seq)}`,
+      seq,
+      role: 'user',
+      sageId: null,
+      content: `第${String(seq)}条`,
+      status: 'done',
+    });
+  }
+  return { items, nextBefore: hasMore ? from : null, hasMore };
+}
 function renderChat(options: FakePortOptions) {
   const port = createFakePort(options);
   return renderApp(['/sages/3'], { conversationPort: port });
@@ -260,6 +280,148 @@ describe('私聊页', () => {
 
     expect(await screen.findByText('这位智者暂时不在')).toBeVisible();
     expect(screen.queryByRole('textbox', { name: '发送' })).not.toBeInTheDocument();
+  });
+
+  it('历史取回失败时给断流同款行内说明，重试只重取历史', async () => {
+    let openCalls = 0;
+    let listCalls = 0;
+    renderChat({
+      onOpen: () => {
+        openCalls += 1;
+      },
+      onList: () => {
+        listCalls += 1;
+      },
+      messages: () => {
+        if (listCalls === 1) throw new ConversationError('unavailable', '网络断了');
+        return page([message('历史里的话', 'user', 'done')]);
+      },
+    });
+
+    expect(await screen.findByText(/历史记录没取到/)).toBeVisible();
+    expect(document.querySelector('.ly-turn.is-cut .ly-inline')).not.toBeNull();
+    expect(screen.queryByText('你好。')).not.toBeInTheDocument();
+    expect(openCalls).toBe(1);
+
+    await userEvent.click(screen.getByRole('button', { name: '重试' }));
+
+    expect(await screen.findByText('历史里的话')).toBeVisible();
+    expect(openCalls).toBe(1);
+    expect(listCalls).toBe(2);
+  });
+
+  it('滚到顶部附近取更早一页：保留滚动位置、无重复无跳过、没有更早后不再请求', async () => {
+    const calls: (MessagePageQuery | undefined)[] = [];
+    let releaseEarlier = () => {};
+    const earlier = new Promise<void>((resolve) => {
+      releaseEarlier = resolve;
+    });
+    renderChat({
+      onList: (query) => {
+        calls.push(query);
+      },
+      messages: async (query) => {
+        if (query?.before === undefined) return sizedPage(31, 30, true);
+        await earlier;
+        return sizedPage(1, 30, false);
+      },
+    });
+
+    expect(await screen.findByText('第60条')).toBeVisible();
+    expect(screen.getByRole('button', { name: '看更早的' })).toBeVisible();
+
+    const element = document.querySelector('.scroll') as HTMLElement;
+    const rendered = () => document.querySelectorAll('.ly-thread .ly-mine').length;
+    Object.defineProperty(element, 'scrollHeight', {
+      configurable: true,
+      get: () => 1000 + rendered() * 10,
+    });
+    const scrollTo = vi.fn();
+    Object.defineProperty(element, 'scrollTo', { configurable: true, value: scrollTo });
+    element.scrollTop = 20;
+
+    fireEvent.scroll(element);
+
+    expect(await screen.findByText('正在取更早的消息')).toBeVisible();
+    expect(calls[0]?.before).toBeUndefined();
+    expect(calls[0]?.limit).toBe(30);
+    expect(calls[1]).toEqual({ before: 31, limit: 30 });
+
+    releaseEarlier();
+
+    expect(await screen.findByText('第1条')).toBeVisible();
+    const texts = [...document.querySelectorAll('.ly-mine__bubble')].map(
+      (node) => node.textContent,
+    );
+    expect(texts).toHaveLength(60);
+    expect(new Set(texts).size).toBe(60);
+    expect(texts[0]).toBe('第1条');
+    expect(texts[59]).toBe('第60条');
+    expect(scrollTo).toHaveBeenCalledWith({ top: 320 });
+    expect(screen.queryByRole('button', { name: '看更早的' })).not.toBeInTheDocument();
+
+    element.scrollTop = 0;
+    fireEvent.scroll(element);
+    await act(async () => {
+      await delay(50);
+    });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('「看更早的」按钮可直接取更早一页且不重复', async () => {
+    const calls: (MessagePageQuery | undefined)[] = [];
+    renderChat({
+      onList: (query) => {
+        calls.push(query);
+      },
+      messages: (query) =>
+        query?.before === undefined ? sizedPage(31, 30, true) : sizedPage(1, 30, false),
+    });
+
+    expect(await screen.findByText('第60条')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: '看更早的' }));
+
+    expect(await screen.findByText('第1条')).toBeVisible();
+    expect(calls).toHaveLength(2);
+    expect(screen.getAllByText('第60条')).toHaveLength(1);
+  });
+
+  it('再次进入同一智者复用已取回的会话，切到别的智者再回来仍复用', async () => {
+    const openedSages: number[] = [];
+    renderChat({
+      onOpen: (sageId) => {
+        openedSages.push(sageId);
+      },
+      messages: () =>
+        page([
+          message('上次聊过的话', 'user', 'done'),
+          message('上次的回答', 'sage', 'done'),
+        ]),
+    });
+
+    expect(await screen.findByText('上次聊过的话')).toBeVisible();
+    expect(openedSages).toEqual([3]);
+
+    await userEvent.click(screen.getByRole('link', { name: '返回' }));
+    const confucius = await screen.findAllByRole('link', { name: /孔子/ });
+    await userEvent.click(confucius[0] as HTMLElement);
+
+    expect(await screen.findByText('上次聊过的话')).toBeVisible();
+    expect(await screen.findByText('上次的回答')).toBeVisible();
+    expect(openedSages).toEqual([3]);
+    expect(screen.queryByText('你好。')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('link', { name: '返回' }));
+    const socrates = await screen.findAllByRole('link', { name: /苏格拉底/ });
+    await userEvent.click(socrates[0] as HTMLElement);
+    await waitFor(() => expect(openedSages).toHaveLength(2));
+
+    await userEvent.click(screen.getByRole('link', { name: '返回' }));
+    const back = await screen.findAllByRole('link', { name: /孔子/ });
+    await userEvent.click(back[0] as HTMLElement);
+
+    expect(await screen.findByText('上次聊过的话')).toBeVisible();
+    expect(openedSages).toEqual([3, 1]);
   });
 
   it('有历史时渲染两侧消息，不显示空态', async () => {
