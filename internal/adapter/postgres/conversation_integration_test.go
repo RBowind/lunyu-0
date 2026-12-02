@@ -1,6 +1,7 @@
 package postgres_test
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -60,6 +61,43 @@ func newRound(conversationID, requestID, input string) (conversation.Round, conv
 		Content: "", Status: conversation.MessageThinking, CreatedAt: now,
 	}
 	return round, user, reply
+}
+
+func seedMessages(ctx context.Context, conversationID string, count int) {
+	roundID := app.NewID()
+	_, err := pool.Exec(ctx,
+		"insert into rounds (id, conversation_id, seq, request_id, trigger, user_input, status) "+
+			"values ($1,$2,$3,$4,$5,$6,$7)",
+		roundID, conversationID, 1, "seed", "question", "种子", "settled",
+	)
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+	for seq := 1; seq <= count; seq++ {
+		role := conversation.RoleUser
+		var sageID *int
+		var seatOrder *int
+		if seq%2 == 0 {
+			role = conversation.RoleSage
+			sage := 3
+			seat := 1
+			sageID = &sage
+			seatOrder = &seat
+		}
+		_, err := pool.Exec(ctx,
+			"insert into messages (id, conversation_id, round_id, seq, role, sage_id, seat_order, content, status) "+
+				"values ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+			app.NewID(), conversationID, roundID, seq, string(role), sageID, seatOrder,
+			"第"+itoa(seq)+"条", "done",
+		)
+		ExpectWithOffset(1, err).NotTo(HaveOccurred())
+	}
+}
+
+func descendingSeqs(count int) []int {
+	seqs := make([]int, 0, count)
+	for seq := count; seq >= 1; seq-- {
+		seqs = append(seqs, seq)
+	}
+	return seqs
 }
 
 var _ = Describe("会话存储", func() {
@@ -161,6 +199,36 @@ var _ = Describe("会话存储", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(older).To(HaveLen(4))
 		Expect(older[0].Seq).To(Equal(4))
+	})
+
+	It("65 条消息按 30/30/5 翻完，无重复无跳过", func(ctx SpecContext) {
+		item := newSingleConversation("dev:demo", 3)
+		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
+		seedMessages(ctx, item.ID, 65)
+
+		list := app.NewListMessages(conversationRepo())
+		owner := conversation.Owner{Type: conversation.OwnerAccount, Key: "dev:demo"}
+		var seqs []int
+		var before *int
+		sizes := make([]int, 0, 3)
+		for {
+			input := app.ListMessagesInput{Owner: owner, ConversationID: item.ID, Before: before}
+			page, err := list.Execute(ctx, input)
+			Expect(err).NotTo(HaveOccurred())
+			sizes = append(sizes, len(page.Items))
+			for _, message := range page.Items {
+				seqs = append(seqs, message.Seq)
+			}
+			if !page.HasMore {
+				break
+			}
+			Expect(page.NextBefore).NotTo(BeNil())
+			before = page.NextBefore
+		}
+
+		Expect(sizes).To(Equal([]int{30, 30, 5}))
+		Expect(seqs).To(HaveLen(65))
+		Expect(seqs).To(Equal(descendingSeqs(65)))
 	})
 
 	It("生成中的轮可以被定稿与追加正文", func(ctx SpecContext) {

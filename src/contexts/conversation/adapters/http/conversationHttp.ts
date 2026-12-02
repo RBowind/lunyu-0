@@ -3,6 +3,7 @@ import {
   ConversationError,
   type ContinueRoundArguments,
   type ConversationPort,
+  type MessagePageQuery,
   type StartRoundArguments,
 } from '../../app/conversation';
 import {
@@ -131,9 +132,17 @@ export function createHttpConversationPort(options: HttpConversationOptions): Co
       return parseJson(response, conversationSchema, '建会话');
     },
 
-    async listMessages(conversationId: string, signal: AbortSignal): Promise<MessagePage> {
+    async listMessages(
+      conversationId: string,
+      signal: AbortSignal,
+      query: MessagePageQuery = {},
+    ): Promise<MessagePage> {
+      const parameters = new URLSearchParams();
+      if (query.before !== undefined) parameters.set('before', String(query.before));
+      if (query.limit !== undefined) parameters.set('limit', String(query.limit));
+      const suffix = parameters.size === 0 ? '' : `?${parameters.toString()}`;
       const response = await doFetch(
-        `${baseUrl}/api/v1/conversations/${encodeURIComponent(conversationId)}/messages`,
+        `${baseUrl}/api/v1/conversations/${encodeURIComponent(conversationId)}/messages${suffix}`,
         { signal, headers: baseHeaders() },
       );
       const page = await parseJson(response, messagePageSchema, '历史分页');

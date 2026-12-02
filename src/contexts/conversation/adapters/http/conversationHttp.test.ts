@@ -91,6 +91,28 @@ describe('会话 HTTP 适配器', () => {
     expect(page.hasMore).toBe(false);
   });
 
+  it('历史分页带上游标与每页条数', async () => {
+    const { port, calls } = makePort(() =>
+      jsonResponse({ items: [], nextBefore: null, hasMore: false }),
+    );
+
+    await port.listMessages('c1', signal, { before: 59, limit: 30 });
+
+    expect(calls[0]?.url).toBe(
+      'http://api.test/api/v1/conversations/c1/messages?before=59&limit=30',
+    );
+  });
+
+  it('历史分页不带游标时只带每页条数', async () => {
+    const { port, calls } = makePort(() =>
+      jsonResponse({ items: [], nextBefore: null, hasMore: false }),
+    );
+
+    await port.listMessages('c1', signal, { limit: 30 });
+
+    expect(calls[0]?.url).toBe('http://api.test/api/v1/conversations/c1/messages?limit=30');
+  });
+
   it('开轮按事件流解析 ack、delta、seat_done 与 round_settled', async () => {
     const { port, calls } = makePort(() =>
       sseResponse([
