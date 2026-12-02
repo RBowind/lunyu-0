@@ -1,2 +1,3 @@
+export { AccountProvider, useSaveProfile, useSignIn, useViewer } from './accountProvider';
 export { BalanceBadge } from './BalanceBadge';
-export { BalanceProvider, useViewer } from './balanceProvider';
+export { ProfileDialog } from './ProfileDialog';

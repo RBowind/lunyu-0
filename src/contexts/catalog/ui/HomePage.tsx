@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import logoUrl from '../../../../design/source/assets/lunyu-logo.png';
-import { BalanceBadge, useViewer } from '../../account/ui';
+import { BalanceBadge, useSignIn, useViewer } from '../../account/ui';
 import { isQuotaInsufficient } from '../../account/domain/viewer';
 import { AppBar } from '../../../ui';
 import { pickSagesByIds } from '../domain/directory';
@@ -51,6 +51,7 @@ function WallNotice({
 
 export function HomePage() {
   const viewer = useViewer();
+  const signIn = useSignIn();
   const directory = useSageDirectory();
   const [expanded, setExpanded] = useState(false);
   const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
@@ -69,6 +70,7 @@ export function HomePage() {
   const sages = data?.sages ?? [];
   const seats = pickSagesByIds(sages, ROUNDTABLE_SEAT_IDS);
   const quotaInsufficient = isQuotaInsufficient(viewer);
+  const guest = viewer !== null && !viewer.authed ? viewer : null;
   const hasDirectory = data !== undefined && sages.length > 0;
   const stale = directory.isError && sages.length > 0;
   const visibleSages = expanded ? sages : sages.slice(0, WALL_FIRST_SCREEN);
@@ -107,11 +109,17 @@ export function HomePage() {
             </span>
           </button>
 
-          {viewer.authed ? null : (
+          {guest === null ? null : (
             <div className="ly-guestbar">
-              <span className="ly-guestbar__text">还可免费体验 {viewer.guestRemaining} 次</span>
-              {/* 登录动作属于议题 14，本轮只渲染入口。 */}
-              <button className="ly-link" type="button">
+              <span className="ly-guestbar__text">还可免费体验 {guest.guestRemaining} 次</span>
+              {/* 登录静默完成，成功后原地刷新账户状态，不跳页。 */}
+              <button
+                className="ly-link"
+                type="button"
+                onClick={() => {
+                  void signIn();
+                }}
+              >
                 登录
               </button>
             </div>

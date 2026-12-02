@@ -4,8 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDirectoryPayload } from '../../../test/fixtures/catalog';
+import { createStaticMePort } from '../../../test/mePort';
 import { renderApp } from '../../../test/renderApp';
 import { server } from '../../../test/server';
+import type { MePort } from '../../account/app/me';
 import {
   ConversationError,
   type ConversationPort,
@@ -49,6 +51,7 @@ type FakePortOptions = {
   readonly onRound?: (arguments_: StartRoundArguments) => void;
   readonly onEmit?: (event: StreamEvent) => void;
   readonly openError?: ConversationError;
+  readonly mePort?: MePort;
 };
 
 function createFakePort(options: FakePortOptions): ConversationPort {
@@ -75,7 +78,8 @@ function createFakePort(options: FakePortOptions): ConversationPort {
 
 function renderChat(options: FakePortOptions) {
   const port = createFakePort(options);
-  return renderApp(['/sages/3'], { conversationPort: port });
+  const appOptions = options.mePort === undefined ? {} : { mePort: options.mePort };
+  return renderApp(['/sages/3'], { conversationPort: port, ...appOptions });
 }
 
 function ackEvent(): StreamEvent {
@@ -274,5 +278,80 @@ describe('私聊页', () => {
     expect(await screen.findByText('一个人怎样才算想清楚？')).toBeVisible();
     expect(await screen.findByText('先看清楚问题本身。')).toBeVisible();
     expect(screen.queryByText('你好。')).not.toBeInTheDocument();
+  });
+});
+
+describe('资料浮层', () => {
+  function uncompletedMePort() {
+    return createStaticMePort({
+      authed: true,
+      balanceFish: 10_000,
+      guestRemaining: null,
+      profileCompleted: false,
+    });
+  }
+
+  it('资料没填完时首次进入自动弹浮层，关掉后发送被拦回浮层且不产生请求', async () => {
+    const rounds: StartRoundArguments[] = [];
+    renderChat({
+      mePort: uncompletedMePort(),
+      onRound: (arguments_) => rounds.push(arguments_),
+      events: [ackEvent(), ...deltaEvents(['你']), ...doneEvents('done')],
+    });
+
+    expect(await screen.findByRole('dialog', { name: '补全资料' })).toBeVisible();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '稍后再说' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await user.type(await screen.findByRole('textbox', { name: '发送' }), '一个人怎样才算想清楚？');
+    await user.click(screen.getByRole('button', { name: '发送' }));
+
+    expect(await screen.findByRole('dialog', { name: '补全资料' })).toBeVisible();
+    expect(rounds).toHaveLength(0);
+  });
+
+  it('昵称空或没选标记时不能完成，填好保存后浮层消失并可发送', async () => {
+    const rounds: StartRoundArguments[] = [];
+    const mePort = uncompletedMePort();
+    renderChat({
+      mePort,
+      onRound: (arguments_) => rounds.push(arguments_),
+      events: [ackEvent(), ...deltaEvents(['你']), ...doneEvents('done')],
+    });
+
+    await screen.findByRole('dialog', { name: '补全资料' });
+    const nickField = screen.getByRole('textbox', { name: '昵称' });
+    expect(nickField).toHaveAttribute('maxLength', '12');
+
+    const done = screen.getByRole('button', { name: '完成' });
+    expect(done).toBeDisabled();
+
+    const user = userEvent.setup();
+    await user.type(nickField, '阿鱼');
+    expect(done).toBeDisabled();
+
+    await user.click(screen.getByRole('radio', { name: '灯' }));
+    expect(done).toBeEnabled();
+    await user.click(done);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(mePort.savedProfiles).toEqual([{ nick: '阿鱼', avatarMark: '灯' }]);
+
+    await user.type(await screen.findByRole('textbox', { name: '发送' }), '一个人怎样才算想清楚？');
+    await user.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => {
+      expect(rounds).toHaveLength(1);
+    });
+  });
+
+  it('资料齐全时不弹浮层', async () => {
+    renderChat({ messages: () => emptyPage() });
+
+    await screen.findByText('你好。');
+    expect(screen.queryByRole('dialog', { name: '补全资料' })).not.toBeInTheDocument();
   });
 });

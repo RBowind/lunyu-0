@@ -11,9 +11,9 @@ import {
   type MessagePage,
 } from '../../domain/message';
 import type { StreamEvent } from '../../domain/streamEvent';
+import type { Credentials } from '../../../account/app/session';
 import { parseSseStream } from './sse';
 import { parseStreamEvent } from './streamProtocol';
-import { readDevAccountRef } from './identity';
 
 const conversationSchema = z.object({
   conversationId: z.string().min(1),
@@ -41,6 +41,8 @@ const errorSchema = z.object({ code: z.string() });
 
 export type HttpConversationOptions = {
   readonly baseUrl: string;
+  // 运行时按当前凭证取头：登录前带游客标识，登录后带账号标识。
+  readonly credentials?: () => Credentials;
   readonly accountRef?: string;
   readonly fetchImpl?: typeof fetch;
 };
@@ -78,13 +80,22 @@ function mapMessage(dto: MessagePage['items'][number]): Message {
 
 export function createHttpConversationPort(options: HttpConversationOptions): ConversationPort {
   const doFetch = options.fetchImpl ?? globalThis.fetch;
-  const accountRef = options.accountRef ?? readDevAccountRef();
   const baseUrl = options.baseUrl;
 
-  const baseHeaders = (): Record<string, string> => ({
-    Accept: 'application/json',
-    Authorization: `Bearer dev:${accountRef}`,
-  });
+  const baseHeaders = (): Record<string, string> => {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (options.accountRef !== undefined) {
+      headers.Authorization = `Bearer dev:${options.accountRef}`;
+      return headers;
+    }
+    const credentials = options.credentials?.();
+    if (credentials?.kind === 'account') {
+      headers.Authorization = `Bearer dev:${credentials.accountRef}`;
+    } else if (credentials?.kind === 'guest') {
+      headers['X-Guest-Id'] = credentials.guestId;
+    }
+    return headers;
+  };
 
   async function parseJson<T>(response: Response, schema: z.ZodType<T>, label: string): Promise<T> {
     if (!response.ok) {

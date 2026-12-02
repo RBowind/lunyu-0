@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { createDirectoryPayload } from '../../../test/fixtures/catalog';
+import { createPendingMePort, createStaticMePort } from '../../../test/mePort';
 import { renderApp } from '../../../test/renderApp';
 import { server } from '../../../test/server';
 import type { Viewer } from '../../account/domain/viewer';
@@ -10,8 +11,18 @@ import { directoryQueryKey } from '../app/directory';
 
 const payload = createDirectoryPayload();
 
-const QUOTA_VIEWER: Viewer = { authed: true, balanceFish: 20, guestRemaining: null };
-const GUEST_VIEWER: Viewer = { authed: false, balanceFish: null, guestRemaining: 3 };
+const QUOTA_VIEWER: Viewer = {
+  authed: true,
+  balanceFish: 20,
+  guestRemaining: null,
+  profileCompleted: true,
+};
+const GUEST_VIEWER: Viewer = {
+  authed: false,
+  balanceFish: null,
+  guestRemaining: 3,
+  profileCompleted: false,
+};
 
 function useDirectory(handler: () => Response | Promise<Response>) {
   server.use(http.get('*/api/v1/sages', handler));
@@ -215,6 +226,46 @@ describe('首页游客态', () => {
     expect(screen.getByText('鱼元')).toBeVisible();
     expect(screen.queryByText('鱼元用完了，补额后可以继续')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '组一场' })).toBeVisible();
+  });
+});
+
+describe('首页登录', () => {
+  it('点「登录」原地取到账号余额，不跳页', async () => {
+    useDirectory(() => HttpResponse.json(payload));
+    const mePort = createStaticMePort(GUEST_VIEWER);
+    const loginPort = {
+      signIn: () => {
+        mePort.setViewer({
+          authed: true,
+          balanceFish: 10_000,
+          guestRemaining: null,
+          profileCompleted: false,
+        });
+        return Promise.resolve();
+      },
+    };
+
+    renderApp({ mePort, loginPort });
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: '登录' }));
+
+    expect(await screen.findByText('10,000')).toBeVisible();
+    expect(screen.queryByText(/还可免费体验/)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 1, name: '把最伟大的头脑请到同一张桌前' }),
+    ).toBeVisible();
+  });
+
+  it('账户状态未取到时余额显示「—」，不先闪游客条', async () => {
+    useDirectory(() => HttpResponse.json(payload));
+
+    renderApp({ mePort: createPendingMePort() });
+
+    await screen.findByRole('link', { name: /悉达多-乔达摩/ });
+    expect(screen.getByText('—')).toBeVisible();
+    expect(screen.queryByText(/还可免费体验/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '登录' })).not.toBeInTheDocument();
   });
 });
 

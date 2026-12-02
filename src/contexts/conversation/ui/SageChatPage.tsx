@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { BalanceBadge, useViewer } from '../../account/ui';
+import { BalanceBadge, ProfileDialog, useViewer } from '../../account/ui';
 import { useSageDirectory } from '../../catalog/ui/useSageDirectory';
 import { resolvePortrait } from '../../catalog/ui/portraitAssets';
 import type { Sage } from '../../catalog/domain/sage';
@@ -204,9 +204,21 @@ export function SageChatPage() {
   }, [refetchMessages]);
 
   const { state, send, stop } = useRoundStream({ conversationId, onSettled });
+  const viewer = useViewer();
+  const profileRequired = viewer !== null && viewer.authed && !viewer.profileCompleted;
   const [draft, setDraft] = useState('');
   const [hint, setHint] = useState<string | null>(null);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profileShown = useRef(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // 首次进入对话前弹一次；关掉后不再自动弹，发送时仍会拦回浮层。
+  useEffect(() => {
+    if (profileRequired && !profileShown.current) {
+      profileShown.current = true;
+      setProfileOpen(true);
+    }
+  }, [profileRequired]);
 
   const persisted = messages.data?.items ?? [];
   const streaming = state.status === 'streaming';
@@ -221,6 +233,10 @@ export function SageChatPage() {
 
   const submit = (forced?: string) => {
     if (streaming) return;
+    if (profileRequired) {
+      setProfileOpen(true);
+      return;
+    }
     const candidate = forced ?? draft;
     if (candidate.trim() === '') {
       setHint(EMPTY_HINT);
@@ -378,6 +394,13 @@ export function SageChatPage() {
           )}
         </div>
       )}
+      {profileOpen ? (
+        <ProfileDialog
+          onClose={() => {
+            setProfileOpen(false);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

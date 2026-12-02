@@ -1,8 +1,9 @@
 import { formatFish } from '../domain/balance';
 import { FISH_PER_ANSWER, type Viewer } from '../domain/viewer';
 
-export function BalanceBadge({ viewer }: { viewer: Viewer }) {
-  if (!viewer.authed) {
+// viewer 为 null 表示还没取到，余额位显示「—」，不先当游客也不先显示额度。
+export function BalanceBadge({ viewer }: { viewer: Viewer | null }) {
+  if (viewer === null || !viewer.authed) {
     return (
       <span className="ly-balance">
         <span>—</span>

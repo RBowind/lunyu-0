@@ -48,4 +48,71 @@
   .ly-skeleton--name {
     width: 56px;
   }
+
+  /* 资料浮层：设计源没有这一态（prd.md 登记为缺口），沿用对话框与控件令牌。 */
+  .ly-profile {
+    margin-top: var(--space-4);
+  }
+
+  .ly-profile__label {
+    margin: 0 0 var(--space-2);
+    font-size: var(--text-caption);
+    color: var(--color-ink-muted);
+  }
+
+  .ly-profile__field {
+    width: 100%;
+    min-height: var(--touch-min);
+    padding: var(--space-2) var(--space-4);
+    border: var(--border-hairline) solid var(--color-line);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    font: inherit;
+    font-size: var(--text-body-1);
+    color: var(--color-ink);
+  }
+
+  .ly-profile__field:focus {
+    outline: none;
+    border-color: color-mix(in srgb, var(--color-ink) 26%, var(--color-line));
+  }
+
+  .ly-profile__counter {
+    margin: var(--space-2) 0 0;
+    text-align: right;
+    font-size: var(--text-micro);
+    color: var(--color-ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ly-profile__marks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .ly-profile__mark {
+    min-width: var(--touch-min);
+    min-height: var(--touch-min);
+    padding: 0 var(--space-4);
+    border: var(--border-hairline) solid var(--color-line);
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+    font: inherit;
+    font-size: var(--text-body-1);
+    color: var(--color-ink);
+    cursor: pointer;
+  }
+
+  .ly-profile__mark[aria-checked='true'] {
+    border-color: var(--color-accent-2);
+    color: var(--color-accent-2);
+  }
+
+  .ly-profile__hint {
+    margin: var(--space-4) 0 0;
+    font-size: var(--text-caption);
+    color: var(--color-accent);
+    text-align: center;
+  }
 }
