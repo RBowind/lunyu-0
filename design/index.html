@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>论鱼 · 三屏十八态</title>
+<link rel="stylesheet" href="source/tokens.css">
+<style>
+body { margin: 0; padding: 48px 24px; background: var(--color-bg); color: var(--color-ink); font: 15px/1.6 var(--font-sans); }
+main { max-width: 900px; margin: 0 auto; }
+h1 { font-size: var(--text-display-2); margin: 0 0 8px; }
+p { color: var(--color-ink-muted); margin: 0 0 24px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--color-line); }
+th { font-size: var(--text-caption); color: var(--color-ink-muted); font-weight: var(--weight-medium); }
+a { color: var(--color-accent-2); }
+</style>
+</head>
+<body>
+<main>
+  <h1>三屏，十八态</h1>
+  <p>静态快照，源文件在 <a href="source/screens/">design/source/screens/</a>，基准图在 <a href="baseline/">design/baseline/</a>。组件库见 <a href="source/kit.html">kit.html</a>。</p>
+  <table>
+    <thead><tr><th>画面</th><th>屏</th><th>状态</th><th>源文件</th><th>基准图</th></tr></thead>
+    <tbody>
+      <tr><td><b>S01.1</b></td><td>首页</td><td>主态</td><td><a href="source/screens/s01-1-home-default.html">s01-1-home-default.html</a></td><td><a href="baseline/s01-1-home-default.png">基准图</a></td></tr>
+      <tr><td><b>S01.2</b></td><td>首页</td><td>空态</td><td><a href="source/screens/s01-2-home-empty.html">s01-2-home-empty.html</a></td><td><a href="baseline/s01-2-home-empty.png">基准图</a></td></tr>
+      <tr><td><b>S01.3</b></td><td>首页</td><td>加载态</td><td><a href="source/screens/s01-3-home-loading.html">s01-3-home-loading.html</a></td><td><a href="baseline/s01-3-home-loading.png">基准图</a></td></tr>
+      <tr><td><b>S01.4</b></td><td>首页</td><td>错误态</td><td><a href="source/screens/s01-4-home-error.html">s01-4-home-error.html</a></td><td><a href="baseline/s01-4-home-error.png">基准图</a></td></tr>
+      <tr><td><b>S01.5</b></td><td>首页</td><td>鱼元不足</td><td><a href="source/screens/s01-5-home-quota.html">s01-5-home-quota.html</a></td><td><a href="baseline/s01-5-home-quota.png">基准图</a></td></tr>
+      <tr><td><b>S01.6</b></td><td>首页</td><td>游客条</td><td><a href="source/screens/s01-6-home-guest.html">s01-6-home-guest.html</a></td><td><a href="baseline/s01-6-home-guest.png">基准图</a></td></tr>
+      <tr><td><b>S02.1</b></td><td>私聊</td><td>主态</td><td><a href="source/screens/s02-1-single-default.html">s02-1-single-default.html</a></td><td><a href="baseline/s02-1-single-default.png">基准图</a></td></tr>
+      <tr><td><b>S02.2</b></td><td>私聊</td><td>空态</td><td><a href="source/screens/s02-2-single-empty.html">s02-2-single-empty.html</a></td><td><a href="baseline/s02-2-single-empty.png">基准图</a></td></tr>
+      <tr><td><b>S02.3</b></td><td>私聊</td><td>加载态</td><td><a href="source/screens/s02-3-single-loading.html">s02-3-single-loading.html</a></td><td><a href="baseline/s02-3-single-loading.png">基准图</a></td></tr>
+      <tr><td><b>S02.4</b></td><td>私聊</td><td>断流</td><td><a href="source/screens/s02-4-single-error.html">s02-4-single-error.html</a></td><td><a href="baseline/s02-4-single-error.png">基准图</a></td></tr>
+      <tr><td><b>S02.5</b></td><td>私聊</td><td>鱼元不足</td><td><a href="source/screens/s02-5-single-quota.html">s02-5-single-quota.html</a></td><td><a href="baseline/s02-5-single-quota.png">基准图</a></td></tr>
+      <tr><td><b>S02.6</b></td><td>私聊</td><td>游客条</td><td><a href="source/screens/s02-6-single-guest.html">s02-6-single-guest.html</a></td><td><a href="baseline/s02-6-single-guest.png">基准图</a></td></tr>
+      <tr><td><b>S03.1</b></td><td>群聊</td><td>主态</td><td><a href="source/screens/s03-1-group-default.html">s03-1-group-default.html</a></td><td><a href="baseline/s03-1-group-default.png">基准图</a></td></tr>
+      <tr><td><b>S03.2</b></td><td>群聊</td><td>提题页</td><td><a href="source/screens/s03-2-group-empty.html">s03-2-group-empty.html</a></td><td><a href="baseline/s03-2-group-empty.png">基准图</a></td></tr>
+      <tr><td><b>S03.3</b></td><td>群聊</td><td>匹配中</td><td><a href="source/screens/s03-3-group-loading.html">s03-3-group-loading.html</a></td><td><a href="baseline/s03-3-group-loading.png">基准图</a></td></tr>
+      <tr><td><b>S03.4</b></td><td>群聊</td><td>一位断流</td><td><a href="source/screens/s03-4-group-error.html">s03-4-group-error.html</a></td><td><a href="baseline/s03-4-group-error.png">基准图</a></td></tr>
+      <tr><td><b>S03.5</b></td><td>群聊</td><td>鱼元不足</td><td><a href="source/screens/s03-5-group-quota.html">s03-5-group-quota.html</a></td><td><a href="baseline/s03-5-group-quota.png">基准图</a></td></tr>
+      <tr><td><b>S03.6</b></td><td>群聊</td><td>游客条</td><td><a href="source/screens/s03-6-group-guest.html">s03-6-group-guest.html</a></td><td><a href="baseline/s03-6-group-guest.png">基准图</a></td></tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>

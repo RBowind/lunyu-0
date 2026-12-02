@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S02.2 私聊 · 空态</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css">
+<link rel="stylesheet" href="../app.css">
+<link rel="stylesheet" href="../prototype.css">
+<style>
+/* 导出页专用：浮层收进画框；滚动容器交给内层页面自己留白 */
+.frame .od-dialog { position: absolute; }
+.frame .scroll[data-export-scroll] { padding: 0; gap: 0; }
+</style>
+</head>
+<body>
+<div class="doc">
+  <div class="doc-caption"><b>S02.2 · 私聊</b><span>空态</span></div>
+  <div class="frame">
+<div class="app" id="app"><header class="ly-appbar"><button class="ly-appbar__back" type="button" data-action="back" aria-label="返回"><svg class="od-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M12.5 4.5 7 10l5.5 5.5"></path></svg></button><h2 class="ly-appbar__title">孔子</h2><span class="ly-appbar__slot"><span class="ly-balance"><span>—</span><span class="ly-balance__unit">鱼元</span></span></span></header><div class="scroll" data-export-scroll=""><div class="ly-guestbar"><span class="ly-guestbar__text">还剩 3 次免费对话。登录后这些对话留在账号里</span><button class="ly-link" type="button" data-action="login">登录</button></div><section class="ly-cover"><img class="ly-cover__portrait" src="../assets/portraits/sage-3.webp" alt="孔子" width="76" height="76" loading="lazy"><h2 class="ly-cover__name">孔子</h2><p class="ly-cover__title">思想家 · 教育家</p><p class="ly-cover__life">前551 — 前479</p><p class="ly-cover__welcome">仁者爱人。你带着什么问题来？我们不急着要答案，先把问题看清楚。</p><div class="ly-questions"><button class="ly-question" type="button" data-action="ask-q" data-q="在这个人人都能问到答案的时代，我们该如何保持自己的判断力？">在这个人人都能问到答案的时代，我们该如何保持自己的判断力？</button><button class="ly-question" type="button" data-action="ask-q" data-q="为什么说「认识你自己」是通往智慧的第一步？">为什么说「认识你自己」是通往智慧的第一步？</button><button class="ly-question" type="button" data-action="ask-q" data-q="如何在复杂的世界里安身立命？">如何在复杂的世界里安身立命？</button></div></section></div><div class="ly-composer"><div class="ly-composer__row"><textarea class="ly-composer__field" id="ly-input" rows="1" maxlength="1000" placeholder="还剩 3 次，问点要紧的" aria-label="发送"></textarea><button class="ly-iconbtn ly-iconbtn--send" type="button" data-action="send-single" aria-label="发送"><svg class="od-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 16.5v-13M5.5 8 10 3.5 14.5 8"></path></svg></button></div></div></div>
+
+  </div>
+</div>
+</body>
+</html>
