@@ -8,6 +8,7 @@ import { createStaticMePort } from '../../../test/mePort';
 import { renderApp } from '../../../test/renderApp';
 import { server } from '../../../test/server';
 import type { MePort } from '../../account/app/me';
+import type { Viewer } from '../../account/domain/viewer';
 import type { TopUpPort } from '../../wallet/app/topup';
 import {
   ConversationError,
@@ -21,6 +22,13 @@ import type { StreamEvent } from '../domain/streamEvent';
 
 const directory = createDirectoryPayload();
 const conversationId = 'conv-1';
+
+const GUEST_VIEWER: Viewer = {
+  authed: false,
+  balanceFish: null,
+  guestRemaining: 3,
+  profileCompleted: false,
+};
 
 function emptyPage(): MessagePage {
   return { items: [], nextBefore: null, hasMore: false };
@@ -61,6 +69,7 @@ type FakePortOptions = {
   readonly roundError?: ConversationError;
   readonly mePort?: MePort;
   readonly topUpPort?: TopUpPort;
+  readonly viewer?: Viewer;
 };
 
 function createFakePort(options: FakePortOptions): ConversationPort {
@@ -120,6 +129,7 @@ function renderChat(options: FakePortOptions) {
   const appOptions = {
     ...(options.mePort === undefined ? {} : { mePort: options.mePort }),
     ...(options.topUpPort === undefined ? {} : { topUpPort: options.topUpPort }),
+    ...(options.viewer === undefined ? {} : { viewer: options.viewer }),
   };
   return renderApp(['/sages/3'], { conversationPort: port, ...appOptions });
 }
@@ -209,7 +219,7 @@ describe('私聊页', () => {
       delayMs: 40,
     });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一件事');
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '问一件事');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
 
     expect(await screen.findByRole('button', { name: '停止' })).toBeVisible();
@@ -244,7 +254,7 @@ describe('私聊页', () => {
       },
     });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '讲一半');
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '讲一半');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
     expect(await screen.findByText('一')).toBeVisible();
 
@@ -270,7 +280,7 @@ describe('私聊页', () => {
       },
     });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '连点');
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '连点');
     const button = screen.getByRole('button', { name: '发送' });
 
     act(() => {
@@ -285,7 +295,7 @@ describe('私聊页', () => {
   it('输入位声明 1000 字上限', async () => {
     renderChat({ messages: () => emptyPage() });
 
-    const field = await screen.findByRole('textbox', { name: '发送' });
+    const field = await screen.findByRole('textbox', { name: '说点什么' });
     expect(field).toHaveAttribute('maxlength', '1000');
   });
 
@@ -317,7 +327,7 @@ describe('私聊页', () => {
       delayMs: 10,
     });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '问一句');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
     await userEvent.click(await screen.findByRole('button', { name: '重试' }));
 
@@ -335,7 +345,7 @@ describe('私聊页', () => {
       },
     });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '   ');
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '   ');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('先写一句再发送');
@@ -349,7 +359,7 @@ describe('私聊页', () => {
     });
 
     expect(await screen.findByText('这位智者暂时不在')).toBeVisible();
-    expect(screen.queryByRole('textbox', { name: '发送' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: '说点什么' })).not.toBeInTheDocument();
   });
 
   it('历史取回失败时给断流同款行内说明，重试只重取历史', async () => {
@@ -463,10 +473,7 @@ describe('私聊页', () => {
         openedSages.push(sageId);
       },
       messages: () =>
-        page([
-          message('上次聊过的话', 'user', 'done'),
-          message('上次的回答', 'sage', 'done'),
-        ]),
+        page([message('上次聊过的话', 'user', 'done'), message('上次的回答', 'sage', 'done')]),
     });
 
     expect(await screen.findByText('上次聊过的话')).toBeVisible();
@@ -531,7 +538,7 @@ describe('私聊页', () => {
       onContinue: (arguments_) => continues.push(arguments_),
     });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '问一句');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
 
     expect(
@@ -556,7 +563,7 @@ describe('私聊页', () => {
       delayMs: 10,
     });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '问一句');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
 
     expect(
@@ -593,7 +600,13 @@ describe('私聊页', () => {
           status: 'done',
           firstTextAt: '2026-12-02T10:00:00Z',
         },
-        { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 1, balanceFish: 9_960 },
+        {
+          type: 'round_settled',
+          roundId: 'r1',
+          status: 'settled',
+          chargedCount: 1,
+          balanceFish: 9_960,
+        },
       ],
       delayMs: 10,
       onRound: () => {
@@ -605,7 +618,7 @@ describe('私聊页', () => {
       },
     });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '问一句');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
     await userEvent.click(await screen.findByRole('button', { name: '重试' }));
 
@@ -642,7 +655,13 @@ describe('私聊页', () => {
         { type: 'error', code: 'UPSTREAM_FAILED', message: '这一轮没接住，已写的内容都留着。' },
       ],
       continueEvents: [
-        { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 1, balanceFish: 9_960 },
+        {
+          type: 'round_settled',
+          roundId: 'r1',
+          status: 'settled',
+          chargedCount: 1,
+          balanceFish: 9_960,
+        },
       ],
       delayMs: 10,
       onContinue: (arguments_) => {
@@ -651,7 +670,7 @@ describe('私聊页', () => {
       },
     });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '问一句');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
     await userEvent.click(await screen.findByRole('button', { name: '就这样吧' }));
 
@@ -694,14 +713,12 @@ describe('私聊页', () => {
       delayMs: 10,
     });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '问一句');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
     await userEvent.click(await screen.findByRole('button', { name: '重试' }));
 
     await waitFor(() =>
-      expect(
-        screen.getByText('已经写出来的部分都保留着。重试会从断的地方接着答。'),
-      ).toBeVisible(),
+      expect(screen.getByText('已经写出来的部分都保留着。重试会从断的地方接着答。')).toBeVisible(),
     );
     expect(screen.getByRole('button', { name: '重试' })).toBeVisible();
     expect(screen.getByRole('button', { name: '就这样吧' })).toBeVisible();
@@ -716,7 +733,7 @@ describe('游客次数用尽', () => {
       roundError: new ConversationError('guest-exhausted', '免费体验用完了'),
     });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '第四问');
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '第四问');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
 
     const dialog = await screen.findByRole('dialog');
@@ -726,7 +743,7 @@ describe('游客次数用尽', () => {
     expect(actions[0]).toHaveAccessibleName('去登录');
     expect(screen.queryByText('这一轮没接住，已写的内容都留着。')).not.toBeInTheDocument();
     expect(screen.queryByText('第四问')).not.toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: '发送' })).toBeEnabled();
+    expect(screen.getByRole('textbox', { name: '说点什么' })).toBeEnabled();
   });
 
   it('点去登录收起弹窗，输入位保持可用', async () => {
@@ -735,14 +752,14 @@ describe('游客次数用尽', () => {
       roundError: new ConversationError('guest-exhausted', '免费体验用完了'),
     });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '第四问');
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '第四问');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
     const dialog = await screen.findByRole('dialog');
 
     await userEvent.click(within(dialog).getByRole('button', { name: '去登录' }));
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: '发送' })).toBeEnabled();
+    expect(screen.getByRole('textbox', { name: '说点什么' })).toBeEnabled();
   });
 });
 
@@ -770,7 +787,10 @@ describe('资料浮层', () => {
     await user.click(screen.getByRole('button', { name: '稍后再说' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    await user.type(await screen.findByRole('textbox', { name: '发送' }), '一个人怎样才算想清楚？');
+    await user.type(
+      await screen.findByRole('textbox', { name: '说点什么' }),
+      '一个人怎样才算想清楚？',
+    );
     await user.click(screen.getByRole('button', { name: '发送' }));
 
     expect(await screen.findByRole('dialog', { name: '补全资料' })).toBeVisible();
@@ -806,7 +826,10 @@ describe('资料浮层', () => {
     });
     expect(mePort.savedProfiles).toEqual([{ nick: '阿鱼', avatarMark: '灯' }]);
 
-    await user.type(await screen.findByRole('textbox', { name: '发送' }), '一个人怎样才算想清楚？');
+    await user.type(
+      await screen.findByRole('textbox', { name: '说点什么' }),
+      '一个人怎样才算想清楚？',
+    );
     await user.click(screen.getByRole('button', { name: '发送' }));
     await waitFor(() => {
       expect(rounds).toHaveLength(1);
@@ -820,7 +843,6 @@ describe('资料浮层', () => {
     expect(screen.queryByRole('dialog', { name: '补全资料' })).not.toBeInTheDocument();
   });
 });
-
 
 describe('鱼元余额与按条计费', () => {
   function badgeText(): string {
@@ -846,7 +868,7 @@ describe('鱼元余额与按条计费', () => {
     expect(await screen.findByText('鱼元用完了，补额后可以继续')).toBeVisible();
     const topUp = screen.getByRole('button', { name: '补额' });
     expect(topUp).toBeVisible();
-    expect(screen.queryByRole('textbox', { name: '发送' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: '说点什么' })).not.toBeInTheDocument();
 
     await userEvent.click(topUp);
 
@@ -889,13 +911,13 @@ describe('鱼元余额与按条计费', () => {
     await userEvent.click(screen.getByRole('button', { name: '完成' }));
 
     await waitFor(() => expect(badgeText()).toContain('59,960'));
-    expect(await screen.findByRole('textbox', { name: '发送' })).toBeVisible();
+    expect(await screen.findByRole('textbox', { name: '说点什么' })).toBeVisible();
   });
 
   it('额度弹窗的「去补额」打开补额抽屉', async () => {
     renderChat({ roundError: new ConversationError('quota-insufficient', '鱼元余额不足') });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '问一句');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
 
     const dialog = await screen.findByRole('dialog');
@@ -959,7 +981,7 @@ describe('鱼元余额与按条计费', () => {
     };
     renderApp(['/sages/3'], { conversationPort: port, mePort });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '问一句');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
     await waitFor(() => expect(screen.getByText('你')).toBeVisible());
     expect(badgeText()).toContain('10,000');
@@ -981,7 +1003,13 @@ describe('鱼元余额与按条计费', () => {
       events: [
         ackEvent(),
         { type: 'seat_done', messageId: 'reply-1', status: 'cut', firstTextAt: null },
-        { type: 'round_settled', roundId: 'r1', status: 'halted', chargedCount: 0, balanceFish: 20 },
+        {
+          type: 'round_settled',
+          roundId: 'r1',
+          status: 'halted',
+          chargedCount: 0,
+          balanceFish: 20,
+        },
       ],
       onEmit: (event) => {
         if (event.type === 'round_settled') {
@@ -995,7 +1023,7 @@ describe('鱼元余额与按条计费', () => {
       },
     });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '问一句');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
 
     const dialog = await screen.findByRole('dialog');
@@ -1017,12 +1045,73 @@ describe('鱼元余额与按条计费', () => {
   it('另一处先花掉余额时开轮被拒，弹说明且不写断流文案', async () => {
     renderChat({ roundError: new ConversationError('quota-insufficient', '鱼元余额不足') });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '问一句');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('鱼元余额不足')).toBeVisible();
     expect(screen.queryByText('这一轮没接住，已写的内容都留着。')).not.toBeInTheDocument();
     expect(screen.queryByText('问一句')).not.toBeInTheDocument();
+  });
+});
+
+describe('ack 后断流：失败位不随 idleState 消失', () => {
+  it('流内 error 且没有任何座位事件时，失败与用户的话都留在页面上，只给结束出口', async () => {
+    const continues: ContinueRoundArguments[] = [];
+    renderChat({
+      messages: () => emptyPage(),
+      events: [
+        ackEvent(),
+        { type: 'error', code: 'UPSTREAM_FAILED', message: '这一轮没接住，已写的内容都留着。' },
+      ],
+      delayMs: 10,
+      onContinue: (arguments_) => continues.push(arguments_),
+    });
+
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '问一句');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    expect(await screen.findByText('这一轮没有写出正文。')).toBeVisible();
+    expect(screen.getByText('问一句')).toBeVisible();
+    expect(screen.getByRole('button', { name: '就这样吧' })).toBeVisible();
+    // 没有可续写的正文，不给重试这个空出口。
+    expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument();
+    // 发送键恢复，服务端停在暂停态也不耽误下一轮。
+    expect(screen.getByRole('button', { name: '发送' })).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: '就这样吧' }));
+
+    await waitFor(() => expect(continues).toHaveLength(1));
+    expect(continues[0]).toMatchObject({ roundId: 'r1', action: 'next' });
+    await waitFor(() => expect(screen.queryByText('这一轮没有写出正文。')).not.toBeInTheDocument());
+  });
+
+  it('ack 后事件流直接结束也留失败位，不当作没发生过', async () => {
+    renderChat({
+      messages: () => emptyPage(),
+      events: [ackEvent()],
+      delayMs: 10,
+    });
+
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '问一句');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    expect(await screen.findByText('这一轮没有写出正文。')).toBeVisible();
+    expect(screen.getByText('问一句')).toBeVisible();
+    expect(screen.getByRole('button', { name: '就这样吧' })).toBeVisible();
+  });
+});
+
+describe('游客提醒条', () => {
+  it('私聊顶部写明剩余次数并可登录，输入位与提醒条文案按附录 B', async () => {
+    renderChat({ messages: () => emptyPage(), viewer: GUEST_VIEWER });
+
+    expect(await screen.findByText('还剩 3 次免费对话。登录后这些对话留在账号里')).toBeVisible();
+    expect(screen.getByRole('button', { name: '登录' })).toBeVisible();
+
+    const field = await screen.findByRole('textbox', { name: '还剩 3 次，问点要紧的' });
+    expect(field).toHaveAttribute('placeholder', '还剩 3 次，问点要紧的');
+    // 发送按钮仍叫「发送」：输入框与按钮不同名。
+    expect(screen.getByRole('button', { name: '发送' })).toBeVisible();
   });
 });

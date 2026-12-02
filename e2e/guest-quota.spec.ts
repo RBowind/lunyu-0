@@ -28,11 +28,11 @@ async function openGuestChat(page: Page) {
   await page.goto('/');
   await page.locator('.ly-sage').first().click();
   await expect(page).toHaveURL(/\/sages\/\d+$/);
-  await expect(page.getByRole('textbox', { name: '发送' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /还剩 \d+ 次，问点要紧的/ })).toBeVisible();
 }
 
 async function sendRound(page: Page, text: string) {
-  await page.getByRole('textbox', { name: '发送' }).fill(text);
+  await page.getByRole('textbox', { name: /还剩 \d+ 次，问点要紧的/ }).fill(text);
   await page.getByRole('button', { name: '发送' }).click();
   await expect(page.getByRole('button', { name: '停止' })).toBeVisible();
   await expect(page.getByRole('button', { name: '发送' })).toBeVisible({ timeout: 30_000 });
@@ -47,6 +47,24 @@ async function expectExhaustedDialog(page: Page) {
   await expect(page.getByText('这一轮没接住，已写的内容都留着。')).toHaveCount(0);
 }
 
+test('游客进私聊：顶部提醒条写明剩余次数并可登录，输入位占位写剩余次数', async ({ page }) => {
+  await routeExitIP(page, uniqueExitIP());
+  await addGuestViewer(page);
+  await page.goto('/');
+  await page.locator('.ly-sage').first().click();
+  await expect(page).toHaveURL(/\/sages\/\d+$/);
+
+  await expect(page.locator('.ly-guestbar')).toContainText(
+    /还剩 \d+ 次免费对话。登录后这些对话留在账号里/,
+  );
+  await expect(page.getByRole('button', { name: '登录' })).toBeVisible();
+  const input = page.getByRole('textbox', { name: /还剩 \d+ 次，问点要紧的/ });
+  await expect(input).toBeVisible();
+  await expect(input).toHaveAttribute('placeholder', /还剩 \d+ 次，问点要紧的/);
+  // 发送按钮仍叫「发送」：输入框与按钮不同名。
+  await expect(page.getByRole('button', { name: '发送' })).toBeVisible();
+});
+
 test.describe('游客次数', () => {
   test('同一设备连发三轮后第四轮被拒，清空本地存储也不恢复', async ({ page }) => {
     test.setTimeout(180_000);
@@ -58,7 +76,9 @@ test.describe('游客次数', () => {
       await sendRound(page, `第 ${String(round)} 问：一个人怎样才算把一件事想清楚？`);
     }
 
-    await page.getByRole('textbox', { name: '发送' }).fill('第四问：还能再问吗？');
+    await page
+      .getByRole('textbox', { name: /还剩 \d+ 次，问点要紧的/ })
+      .fill('第四问：还能再问吗？');
     await page.getByRole('button', { name: '发送' }).click();
     await expectExhaustedDialog(page);
     await expect(page.getByText('第四问：还能再问吗？')).toHaveCount(0);
@@ -68,7 +88,7 @@ test.describe('游客次数', () => {
     });
     await page.reload();
     await openGuestChat(page);
-    await page.getByRole('textbox', { name: '发送' }).fill('清空本地存储后再问');
+    await page.getByRole('textbox', { name: /还剩 \d+ 次，问点要紧的/ }).fill('清空本地存储后再问');
     await page.getByRole('button', { name: '发送' }).click();
     await expectExhaustedDialog(page);
     await expect(page.getByText('清空本地存储后再问')).toHaveCount(0);

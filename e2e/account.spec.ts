@@ -26,7 +26,7 @@ test('游客登录后补一次资料，再发一轮', async ({ page }) => {
   await dialog.getByRole('button', { name: '完成' }).click();
   await expect(dialog).toBeHidden();
 
-  const input = page.getByRole('textbox', { name: '发送' });
+  const input = page.getByRole('textbox', { name: '说点什么' });
   await input.fill('一个人怎样才算把一件事想清楚？');
   await page.getByRole('button', { name: '发送' }).click();
   await page.waitForFunction(
@@ -62,7 +62,7 @@ test('资料没填完就发送会被拦回浮层，不产生请求', async ({ pa
   await dialog.getByRole('button', { name: '稍后再说' }).click();
   await expect(dialog).toBeHidden();
 
-  const input = page.getByRole('textbox', { name: '发送' });
+  const input = page.getByRole('textbox', { name: '说点什么' });
   await input.fill('还没填资料就想说话。');
   await page.getByRole('button', { name: '发送' }).click();
 

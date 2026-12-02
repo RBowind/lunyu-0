@@ -20,3 +20,12 @@ export type Viewer =
 export function isQuotaInsufficient(viewer: Viewer | null): boolean {
   return viewer !== null && viewer.authed && viewer.balanceFish < FISH_PER_ANSWER;
 }
+
+// 游客提醒条与私聊输入位的文案由附录 B 定死，只替换剩余次数。
+export function guestChatBarText(remaining: number): string {
+  return `还剩 ${String(remaining)} 次免费对话。登录后这些对话留在账号里`;
+}
+
+export function guestComposerText(remaining: number): string {
+  return `还剩 ${String(remaining)} 次，问点要紧的`;
+}

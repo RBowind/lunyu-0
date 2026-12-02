@@ -8,8 +8,19 @@ import {
   type ReactNode,
 } from 'react';
 import { Link, useParams } from 'react-router';
-import { BalanceBadge, ProfileDialog, useRefreshViewer, useViewer } from '../../account/ui';
-import { isQuotaInsufficient } from '../../account/domain/viewer';
+import {
+  BalanceBadge,
+  GuestBar,
+  ProfileDialog,
+  useRefreshViewer,
+  useSignIn,
+  useViewer,
+} from '../../account/ui';
+import {
+  guestChatBarText,
+  guestComposerText,
+  isQuotaInsufficient,
+} from '../../account/domain/viewer';
 import { useSageDirectory } from '../../catalog/ui/useSageDirectory';
 import { resolvePortrait } from '../../catalog/ui/portraitAssets';
 import type { Sage } from '../../catalog/domain/sage';
@@ -18,6 +29,8 @@ import { ConversationError, mergeMessagePages } from '../app/conversation';
 import { useConversationMessages, useOpenConversation } from './useConversation';
 import { QuotaComposer, QuotaDialog } from './QuotaDialog';
 import { TopUpDrawer } from '../../wallet/ui';
+import { GuestExhaustedDialog } from './GuestExhaustedDialog';
+import { rememberConversation } from './lastConversation';
 import { useRoundStream } from './useRoundStream';
 
 const EMPTY_HINT = '先写一句再发送';
@@ -122,15 +135,28 @@ function SageTurn({
 }
 
 const CUT_INLINE_TEXT = '已经写出来的部分都保留着。重试会从断的地方接着答。';
+// 轮建好了但一个座位的正文都没出来：没有可续写的东西，只能结束这一轮。
+const NO_CONTENT_FAILURE = '这一轮没有写出正文。';
 
-function CutInline({ onRetry, onAccept }: { onRetry: () => void; onAccept: () => void }) {
+// 没写出任何正文时没有可续写的对象，只留「就这样吧」结束这一轮。
+function CutInline({
+  text = CUT_INLINE_TEXT,
+  onRetry,
+  onAccept,
+}: {
+  text?: string;
+  onRetry: (() => void) | null;
+  onAccept: () => void;
+}) {
   return (
-    <div className="ly-inline">
-      <p className="ly-inline__text">{CUT_INLINE_TEXT}</p>
+    <div className="ly-inline" role="alert">
+      <p className="ly-inline__text">{text}</p>
       <div className="ly-inline__actions">
-        <button className="ly-btn ly-btn--ghost" type="button" onClick={onRetry}>
-          重试
-        </button>
+        {onRetry === null ? null : (
+          <button className="ly-btn ly-btn--ghost" type="button" onClick={onRetry}>
+            重试
+          </button>
+        )}
         <button className="ly-btn ly-btn--quiet" type="button" onClick={onAccept}>
           就这样吧
         </button>
@@ -190,14 +216,17 @@ function Notice({
   message,
   actionLabel,
   onAction,
+  banner,
 }: {
   title: string;
   message: string;
   actionLabel?: string;
   onAction?: () => void;
+  banner?: ReactNode;
 }) {
   return (
     <div className="scroll">
+      {banner}
       <div className="ly-page">
         <div className="ly-notice" role="alert">
           <h3 className="ly-notice__title">{title}</h3>
@@ -218,25 +247,6 @@ function Notice({
   );
 }
 
-function GuestExhaustedDialog({ onLogin }: { onLogin: () => void }) {
-  return (
-    <dialog className="od-dialog od-dialog--modal" open aria-labelledby="guest-exhausted-title">
-      <div className="backdrop" />
-      <div className="modal-card">
-        <h2 className="ly-modal__title" id="guest-exhausted-title">
-          免费体验用完了
-        </h2>
-        <p className="ly-modal__text">登录后可以接着聊，这些对话留在账号里。</p>
-        <div className="ly-modal__actions">
-          <button className="ly-btn ly-btn--primary" type="button" onClick={onLogin}>
-            去登录
-          </button>
-        </div>
-      </div>
-    </dialog>
-  );
-}
-
 function errorCodeOf(error: unknown): string | null {
   return error instanceof ConversationError ? error.code : null;
 }
@@ -251,6 +261,12 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
   const conversation = useOpenConversation(validID ? sageId : 0, validID && sage !== undefined);
   const conversationId = conversation.data?.conversationId;
   const messages = useConversationMessages(conversationId);
+
+  // 首页错误态靠这条记录回上次的私聊；只记最近一次，不攒历史。
+  useEffect(() => {
+    if (conversationId === undefined) return;
+    rememberConversation({ kind: 'single', conversationId, sageId });
+  }, [conversationId, sageId]);
 
   const refreshLatest = messages.refreshLatest;
   const refreshViewer = useRefreshViewer();
@@ -276,6 +292,10 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
   });
   const viewer = useViewer();
   const quotaInsufficient = isQuotaInsufficient(viewer);
+  const guest = viewer !== null && !viewer.authed ? viewer : null;
+  const guestBar =
+    guest === null ? null : <GuestBar text={guestChatBarText(guest.guestRemaining)} />;
+  const composerText = guest === null ? PLACEHOLDER : guestComposerText(guest.guestRemaining);
   const profileRequired = viewer !== null && viewer.authed && !viewer.profileCompleted;
   const [draft, setDraft] = useState('');
   const [hint, setHint] = useState<string | null>(null);
@@ -365,9 +385,14 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
     void send(candidate);
   };
 
+  const signIn = useSignIn();
   const login = () => {
     setGuestExhausted(false);
-    onLogin?.();
+    if (onLogin !== undefined) {
+      onLogin();
+      return;
+    }
+    void signIn();
   };
 
   const reload = () => {
@@ -384,10 +409,13 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
       message="网络断了。点重试再取一次。"
       actionLabel="重试"
       onAction={reload}
+      banner={guestBar}
     />
   ) : null;
 
-  const unavailable = <Notice title="这位智者暂时不在" message="回首页看看其他智者。" />;
+  const unavailable = (
+    <Notice title="这位智者暂时不在" message="回首页看看其他智者。" banner={guestBar} />
+  );
 
   const notFound = !validID || (directory.isSuccess && sage === undefined);
 
@@ -411,11 +439,13 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
         message="网络断了。点重试再取一次。"
         actionLabel="重试"
         onAction={reload}
+        banner={guestBar}
       />
     );
   } else if (historyLoading) {
     body = (
       <div className="scroll" ref={scrollRef}>
+        {guestBar}
         <ThreadSkeleton />
       </div>
     );
@@ -423,12 +453,11 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
     // 与断流同一套行内说明：正文区还在原处，只把取历史这件事说清楚，并且重试只重取历史。
     body = (
       <div className="scroll" ref={scrollRef}>
+        {guestBar}
         <div className="ly-thread">
           <article className="ly-turn is-cut">
             <div className="ly-inline" role="alert">
-              <p className="ly-inline__text">
-                历史记录没取到。重试只重新取历史，不会新开对话。
-              </p>
+              <p className="ly-inline__text">历史记录没取到。重试只重新取历史，不会新开对话。</p>
               <div className="ly-inline__actions">
                 <button className="ly-btn ly-btn--ghost" type="button" onClick={reload}>
                   重试
@@ -443,6 +472,7 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
     const empty = persisted.length === 0 && !active;
     body = (
       <div className="scroll" ref={scrollRef} onScroll={handleScroll}>
+        {guestBar}
         {empty ? (
           <Cover
             sage={sage}
@@ -474,11 +504,7 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
                 <div className="ly-inline" role="alert">
                   <p className="ly-inline__text">更早的消息没取到。点重试只重取这一页。</p>
                   <div className="ly-inline__actions">
-                    <button
-                      className="ly-btn ly-btn--ghost"
-                      type="button"
-                      onClick={loadEarlier}
-                    >
+                    <button className="ly-btn ly-btn--ghost" type="button" onClick={loadEarlier}>
                       重试
                     </button>
                   </div>
@@ -489,40 +515,57 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
               // 余额不足停下时没写出来的座位不留空行。
               .filter((message) => message.role === 'user' || message.content !== '')
               .map((message) => {
-              if (message.role === 'user') {
-                return <MineTurn key={message.id} content={message.content} />;
-              }
-              const speaker =
-                directory.data?.sages.find((item) => item.id === message.sageId) ?? sage;
-              return (
-                <SageTurn
-                  key={message.id}
-                  sage={speaker}
-                  content={message.content}
-                  status={message.status}
-                />
-              );
-            })}
+                if (message.role === 'user') {
+                  return <MineTurn key={message.id} content={message.content} />;
+                }
+                const speaker =
+                  directory.data?.sages.find((item) => item.id === message.sageId) ?? sage;
+                return (
+                  <SageTurn
+                    key={message.id}
+                    sage={speaker}
+                    content={message.content}
+                    status={message.status}
+                  />
+                );
+              })}
             {active ? (
               <>
                 <MineTurn content={state.userText} />
-                <SageTurn
-                  sage={sage}
-                  content={state.replyText}
-                  status={state.replyStatus}
-                  inline={
-                    paused ? (
-                      <CutInline
-                        onRetry={() => {
-                          void retry();
-                        }}
-                        onAccept={() => {
-                          void accept();
-                        }}
-                      />
-                    ) : undefined
-                  }
-                />
+                {paused && state.messageId === null ? (
+                  // 轮已建、一个座位的正文都没出来：不留空应答，只说明失败并给结束出口。
+                  <article className="ly-turn is-cut">
+                    <CutInline
+                      text={NO_CONTENT_FAILURE}
+                      onRetry={null}
+                      onAccept={() => {
+                        void accept();
+                      }}
+                    />
+                  </article>
+                ) : (
+                  <SageTurn
+                    sage={sage}
+                    content={state.replyText}
+                    status={state.replyStatus}
+                    inline={
+                      paused ? (
+                        <CutInline
+                          onRetry={
+                            state.messageId === null
+                              ? null
+                              : () => {
+                                  void retry();
+                                }
+                          }
+                          onAccept={() => {
+                            void accept();
+                          }}
+                        />
+                      ) : undefined
+                    }
+                  />
+                )}
               </>
             ) : null}
           </div>
@@ -546,8 +589,8 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
           id="ly-input"
           rows={1}
           maxLength={1000}
-          placeholder={PLACEHOLDER}
-          aria-label="发送"
+          placeholder={composerText}
+          aria-label={composerText}
           value={draft}
           onChange={(event) => {
             setHint(null);
@@ -567,7 +610,7 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
           <button
             className="ly-iconbtn ly-iconbtn--send"
             type="button"
-            aria-label="发送"
+            aria-label={composerText}
             onClick={() => {
               submit();
             }}

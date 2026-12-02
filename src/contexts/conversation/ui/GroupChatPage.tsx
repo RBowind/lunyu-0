@@ -8,8 +8,8 @@ import {
   type ReactNode,
 } from 'react';
 import { Navigate, useLocation, useParams } from 'react-router';
-import { ProfileDialog, useRefreshViewer, useViewer } from '../../account/ui';
-import { isQuotaInsufficient } from '../../account/domain/viewer';
+import { GuestBar, ProfileDialog, useRefreshViewer, useSignIn, useViewer } from '../../account/ui';
+import { guestChatBarText, isQuotaInsufficient } from '../../account/domain/viewer';
 import { useSageDirectory } from '../../catalog/ui/useSageDirectory';
 import { mergeMessagePages } from '../app/conversation';
 import { resolvePortrait } from '../../catalog/ui/portraitAssets';
@@ -20,9 +20,13 @@ import { ConversationAppBar } from './ConversationAppBar';
 import { useConversationMessages } from './useConversation';
 import { QuotaComposer, QuotaDialog } from './QuotaDialog';
 import { TopUpDrawer } from '../../wallet/ui';
+import { GuestExhaustedDialog } from './GuestExhaustedDialog';
+import { rememberConversation } from './lastConversation';
 import { useGroupRound, type GroupTurn } from './useGroupRound';
 
 const COMPOSER_PLACEHOLDER = '追问，或 @ 一位智者';
+// 输入框与发送按钮不能同名：输入框说明要写什么，按钮说明按下去做什么。
+const COMPOSER_LABEL = '说点什么';
 const EMPTY_HINT = '先写一句再发送';
 const MATCH_EMPTY_MESSAGE = '这一批没有可论见的智者';
 const MATCHING_TEXT = '正在按话题匹配阵容';
@@ -230,9 +234,10 @@ function MineTurn({ content }: { content: string }) {
   );
 }
 
-function ThreadSkeleton() {
+function ThreadSkeleton({ banner }: { banner?: ReactNode }) {
   return (
     <div className="scroll">
+      {banner}
       <div className="ly-thread" aria-busy="true">
         <p className="ly-notice__text" style={{ margin: '0 0 8px' }}>
           历史记录在加载
@@ -304,6 +309,12 @@ export function GroupChatPage() {
   const initialTopic = readInitialTopic(location.state);
   const directory = useSageDirectory();
   const messages = useConversationMessages(conversationId);
+
+  // 首页错误态靠这条记录回上次的圆桌；只记最近一次，不攒历史。
+  useEffect(() => {
+    if (conversationId === undefined) return;
+    rememberConversation({ kind: 'group', conversationId });
+  }, [conversationId]);
   const refetchMessages = messages.refetch;
   const refreshViewer = useRefreshViewer();
   // 一轮的条数攒到轮末才结算，流式过程中余额不动。
@@ -316,6 +327,10 @@ export function GroupChatPage() {
   const onQuotaExhausted = useCallback(() => {
     setQuotaExhausted(true);
   }, []);
+  const [guestExhausted, setGuestExhausted] = useState(false);
+  const onGuestExhausted = useCallback(() => {
+    setGuestExhausted(true);
+  }, []);
   const persisted = useMemo(() => mergeMessagePages(messages.data?.pages ?? []), [messages.data]);
   const persistedSeats = useMemo(() => deriveSeats(persisted), [persisted]);
   const { state, send, retry, retrySeat, nextSeat, stop } = useGroupRound({
@@ -323,6 +338,7 @@ export function GroupChatPage() {
     seats: persistedSeats,
     onSettled,
     onQuotaExhausted,
+    onGuestExhausted,
   });
   const [draft, setDraft] = useState('');
   const [hint, setHint] = useState<string | null>(null);
@@ -334,9 +350,17 @@ export function GroupChatPage() {
 
   const viewer = useViewer();
   const quotaInsufficient = isQuotaInsufficient(viewer);
+  const guest = viewer !== null && !viewer.authed ? viewer : null;
+  const guestBar =
+    guest === null ? null : <GuestBar text={guestChatBarText(guest.guestRemaining)} />;
   const profileRequired = viewer !== null && viewer.authed && !viewer.profileCompleted;
   const [profileOpen, setProfileOpen] = useState(false);
   const profileShown = useRef(false);
+  const signIn = useSignIn();
+  const login = () => {
+    setGuestExhausted(false);
+    void signIn();
+  };
 
   // 首次进群聊先补资料；关掉浮层后不再自动弹，发送时仍会拦回浮层。
   useEffect(() => {
@@ -483,10 +507,11 @@ export function GroupChatPage() {
 
   let body: ReactNode;
   if (messages.isPending) {
-    body = <ThreadSkeleton />;
+    body = <ThreadSkeleton banner={guestBar} />;
   } else if (messages.isError) {
     body = (
       <div className="scroll">
+        {guestBar}
         <div className="ly-page">
           <Notice
             title="历史记录没取到"
@@ -502,6 +527,7 @@ export function GroupChatPage() {
   } else {
     body = (
       <div className="scroll" ref={scrollRef} onScroll={handleScroll}>
+        {guestBar}
         {matching ? <MatchingRoster /> : null}
         {matching || seats === null ? null : <Roster seats={seats} live={streaming} />}
         <div className="ly-thread">
@@ -631,7 +657,7 @@ export function GroupChatPage() {
           rows={1}
           maxLength={MAX_INPUT}
           placeholder={COMPOSER_PLACEHOLDER}
-          aria-label="发送"
+          aria-label={COMPOSER_LABEL}
           value={draft}
           onChange={(event) => {
             setHint(null);
@@ -685,6 +711,7 @@ export function GroupChatPage() {
       <ConversationAppBar title="圆桌" />
       {body}
       {canCompose ? composer : null}
+      {guestExhausted ? <GuestExhaustedDialog onLogin={login} /> : null}
       {quotaExhausted ? (
         <QuotaDialog
           kind="group"

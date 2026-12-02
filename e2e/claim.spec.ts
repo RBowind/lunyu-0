@@ -11,7 +11,7 @@ test('登录后把游客期间发起的会话认领到账号，重复认领不�
   await page.locator('.ly-sage').first().click();
   await expect(page).toHaveURL(/\/sages\/60$/);
   const question = `登录前问的一句 ${String(Date.now())}`;
-  await page.getByRole('textbox', { name: '发送' }).fill(question);
+  await page.getByRole('textbox', { name: /还剩 \d+ 次，问点要紧的/ }).fill(question);
   await page.getByRole('button', { name: '发送' }).click();
   await expect(page.getByRole('button', { name: '发送' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(question, { exact: true })).toBeVisible();
@@ -42,7 +42,10 @@ test('登录后把游客期间发起的会话认领到账号，重复认领不�
     const guestId = window.localStorage.getItem('lunyu.guestId');
     const response = await fetch('/api/v1/me/claim-guest', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer dev:${accountRef ?? ''}` },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer dev:${accountRef ?? ''}`,
+      },
       body: JSON.stringify({ guestId }),
     });
     return (await response.json()) as { claimed: number };

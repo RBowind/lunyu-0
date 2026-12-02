@@ -5,6 +5,7 @@ import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDirectoryPayload } from '../../../test/fixtures/catalog';
 import type { MePort } from '../../account/app/me';
+import type { Viewer } from '../../account/domain/viewer';
 import type { TopUpPort } from '../../wallet/app/topup';
 import { createStaticMePort } from '../../../test/mePort';
 import { renderApp } from '../../../test/renderApp';
@@ -20,6 +21,13 @@ import type { StreamEvent } from '../domain/streamEvent';
 
 const directory = createDirectoryPayload();
 const topic = '一个人怎样才算真的把一件事想清楚了？';
+
+const GUEST_VIEWER: Viewer = {
+  authed: false,
+  balanceFish: null,
+  guestRemaining: 3,
+  profileCompleted: false,
+};
 
 function emptyPage(): MessagePage {
   return { items: [], nextBefore: null, hasMore: false };
@@ -70,7 +78,13 @@ function seatCut(seat: number): StreamEvent {
 }
 
 function settledEvent(): StreamEvent {
-  return { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 0, balanceFish: null };
+  return {
+    type: 'round_settled',
+    roundId: 'r1',
+    status: 'settled',
+    chargedCount: 0,
+    balanceFish: null,
+  };
 }
 
 type FakeOptions = {
@@ -85,6 +99,7 @@ type FakeOptions = {
   readonly onEmit?: (event: StreamEvent) => void;
   readonly mePort?: MePort;
   readonly topUpPort?: TopUpPort;
+  readonly viewer?: Viewer;
 };
 
 function createFakePort(options: FakeOptions): {
@@ -99,7 +114,12 @@ function createFakePort(options: FakeOptions): {
       throw new Error('不该走私聊');
     },
     openGroup() {
-      return Promise.resolve({ conversationId: options.conversationId, kind: 'group', seats: null, created: true });
+      return Promise.resolve({
+        conversationId: options.conversationId,
+        kind: 'group',
+        seats: null,
+        created: true,
+      });
     },
     listMessages() {
       return Promise.resolve(options.messages());
@@ -193,23 +213,23 @@ function createControlledPort(options: {
   };
 }
 
-function renderGroup(options: FakeOptions) {
-  const fake = createFakePort(options);
-  const appOptions = {
+function appOptionsOf(options: FakeOptions) {
+  return {
     ...(options.mePort === undefined ? {} : { mePort: options.mePort }),
     ...(options.topUpPort === undefined ? {} : { topUpPort: options.topUpPort }),
+    ...(options.viewer === undefined ? {} : { viewer: options.viewer }),
   };
-  renderApp(['/group/new'], { conversationPort: fake.port, ...appOptions });
+}
+
+function renderGroup(options: FakeOptions) {
+  const fake = createFakePort(options);
+  renderApp(['/group/new'], { conversationPort: fake.port, ...appOptionsOf(options) });
   return fake;
 }
 
 function renderExistingGroup(options: FakeOptions) {
   const fake = createFakePort(options);
-  const appOptions = {
-    ...(options.mePort === undefined ? {} : { mePort: options.mePort }),
-    ...(options.topUpPort === undefined ? {} : { topUpPort: options.topUpPort }),
-  };
-  renderApp(['/group/group-three'], { conversationPort: fake.port, ...appOptions });
+  renderApp(['/group/group-three'], { conversationPort: fake.port, ...appOptionsOf(options) });
   return fake;
 }
 
@@ -234,7 +254,13 @@ describe('群聊页', () => {
               { id: 'm1', seq: 2, role: 'sage', sageId: 3, content: '孔子说', status: 'done' },
             ])
           : emptyPage(),
-      events: [seatsEvent([3]), seatStart(1, 3), seatDelta(1, '孔子说'), seatDone(1), settledEvent()],
+      events: [
+        seatsEvent([3]),
+        seatStart(1, 3),
+        seatDelta(1, '孔子说'),
+        seatDone(1),
+        settledEvent(),
+      ],
       delayMs: 25,
       onRound: () => {
         answered = true;
@@ -258,7 +284,11 @@ describe('群聊页', () => {
     let answered = false;
     const events: StreamEvent[] = [seatsEvent(ids)];
     ids.forEach((sageId, index) => {
-      events.push(seatStart(index + 1, sageId), seatDelta(index + 1, answers[index] ?? ''), seatDone(index + 1));
+      events.push(
+        seatStart(index + 1, sageId),
+        seatDelta(index + 1, answers[index] ?? ''),
+        seatDone(index + 1),
+      );
     });
     events.push(settledEvent());
 
@@ -421,7 +451,7 @@ describe('群聊页', () => {
     });
     renderApp(['/group/group-stop'], { conversationPort: controlled.port });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '再问一句');
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '再问一句');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
 
     expect(await screen.findByRole('button', { name: '停止' })).toBeVisible();
@@ -473,10 +503,7 @@ describe('开桌前的资料门槛', () => {
     expect(await screen.findByRole('dialog', { name: '补全资料' })).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: '稍后再说' }));
 
-    await userEvent.type(
-      screen.getByRole('textbox', { name: '先写一句你想聊的话题' }),
-      topic,
-    );
+    await userEvent.type(screen.getByRole('textbox', { name: '先写一句你想聊的话题' }), topic);
     await userEvent.click(screen.getByRole('button', { name: '开一场' }));
 
     expect(await screen.findByRole('dialog', { name: '补全资料' })).toBeVisible();
@@ -518,7 +545,7 @@ describe('鱼元的圆桌', () => {
 
     expect(await screen.findByText('鱼元用完了，补额后可以继续')).toBeVisible();
     expect(screen.getByRole('button', { name: '补额' })).toBeVisible();
-    expect(screen.queryByRole('textbox', { name: '追问，或 @ 一位智者' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: '说点什么' })).not.toBeInTheDocument();
     expect(rounds()).toBe(0);
   });
 
@@ -735,7 +762,9 @@ describe('轮后的追问与点名', () => {
       conversationId: 'group-three',
       messages: () =>
         answered
-          ? laterMessages(roster.map((sageId, index) => ({ sageId, content: answers[index] ?? '' })))
+          ? laterMessages(
+              roster.map((sageId, index) => ({ sageId, content: answers[index] ?? '' })),
+            )
           : settledMessages(),
       events,
       delayMs: 10,
@@ -752,10 +781,10 @@ describe('轮后的追问与点名', () => {
     });
     renderApp(['/group/group-three'], { conversationPort: fake.port, mePort });
 
-    expect(await screen.findByRole('textbox', { name: '发送' })).toBeVisible();
+    expect(await screen.findByRole('textbox', { name: '说点什么' })).toBeVisible();
     expect(screen.getByRole('button', { name: '点名一位智者' })).toBeVisible();
 
-    await userEvent.type(screen.getByRole('textbox', { name: '发送' }), followupTopic);
+    await userEvent.type(screen.getByRole('textbox', { name: '说点什么' }), followupTopic);
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
 
     await waitFor(() => expect(fake.rounds()).toBe(1));
@@ -770,7 +799,9 @@ describe('轮后的追问与点名', () => {
     expect(document.querySelector('.ly-roster__count')?.textContent).toBe('阵容 3 位');
 
     // 轮末一口气刷新余额：三位各扣 40。
-    await waitFor(() => expect(document.querySelector('.ly-balance')?.textContent).toBe('9,880鱼元'));
+    await waitFor(() =>
+      expect(document.querySelector('.ly-balance')?.textContent).toBe('9,880鱼元'),
+    );
     expect(reads).toBe(2);
   });
 
@@ -780,14 +811,18 @@ describe('轮后的追问与点名', () => {
     const fake = createFakePort({
       conversationId: 'group-three',
       messages: () =>
-        answered
-          ? laterMessages([{ sageId: 4, content: '老子答' }])
-          : settledMessages(),
+        answered ? laterMessages([{ sageId: 4, content: '老子答' }]) : settledMessages(),
       events: [
         seatStart(2, 4),
         seatDelta(2, '老子答'),
         seatDone(2),
-        { type: 'round_settled', roundId: 'r2', status: 'settled', chargedCount: 1, balanceFish: 9_960 },
+        {
+          type: 'round_settled',
+          roundId: 'r2',
+          status: 'settled',
+          chargedCount: 1,
+          balanceFish: 9_960,
+        },
       ],
       delayMs: 10,
       onRound: (arguments_) => {
@@ -812,7 +847,7 @@ describe('轮后的追问与点名', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByText('@老子')).toBeVisible();
 
-    await userEvent.type(screen.getByRole('textbox', { name: '发送' }), '老子，你怎么看？');
+    await userEvent.type(screen.getByRole('textbox', { name: '说点什么' }), '老子，你怎么看？');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
 
     await waitFor(() => expect(fake.rounds()).toBe(1));
@@ -867,7 +902,14 @@ describe('轮后的追问与点名', () => {
           ? page([
               { id: 'user-1', seq: 1, role: 'user', sageId: null, content: topic, status: 'done' },
               { id: 'm1', seq: 2, role: 'sage', sageId: 3, content: '孔子说', status: 'done' },
-              { id: 'm2', seq: 3, role: 'sage', sageId: 4, content: '老子说接着说完', status: 'done' },
+              {
+                id: 'm2',
+                seq: 3,
+                role: 'sage',
+                sageId: 4,
+                content: '老子说接着说完',
+                status: 'done',
+              },
               { id: 'm3', seq: 4, role: 'sage', sageId: 1, content: '苏格拉底说', status: 'done' },
             ])
           : emptyPage(),
@@ -888,7 +930,13 @@ describe('轮后的追问与点名', () => {
         seatStart(3, 1),
         seatDelta(3, '苏格拉底说'),
         seatDone(3),
-        { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 2, balanceFish: 9_960 },
+        {
+          type: 'round_settled',
+          roundId: 'r1',
+          status: 'settled',
+          chargedCount: 2,
+          balanceFish: 9_960,
+        },
       ],
       delayMs: 0,
     });
@@ -941,7 +989,13 @@ describe('轮后的追问与点名', () => {
         seatStart(3, 1),
         seatDelta(3, '苏格拉底说'),
         seatDone(3),
-        { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 2, balanceFish: 9_960 },
+        {
+          type: 'round_settled',
+          roundId: 'r1',
+          status: 'settled',
+          chargedCount: 2,
+          balanceFish: 9_960,
+        },
       ],
       delayMs: 10,
       onContinue: () => {
@@ -989,7 +1043,7 @@ describe('轮后的追问与点名', () => {
     await submitTopic();
     await screen.findByRole('button', { name: '重试他' });
 
-    await userEvent.type(screen.getByRole('textbox', { name: '发送' }), '换一个话题');
+    await userEvent.type(screen.getByRole('textbox', { name: '说点什么' }), '换一个话题');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
 
     await waitFor(() => expect(started).toHaveLength(2));
@@ -999,4 +1053,49 @@ describe('轮后的追问与点名', () => {
   });
 });
 
+describe('群聊的游客态', () => {
+  const answered = (): MessagePage =>
+    page([
+      { id: 'user-1', seq: 1, role: 'user', sageId: null, content: topic, status: 'done' },
+      { id: 'm1', seq: 2, role: 'sage', sageId: 3, content: '孔子说', status: 'done' },
+      { id: 'm2', seq: 3, role: 'sage', sageId: 4, content: '老子说', status: 'done' },
+    ]);
 
+  it('顶部提醒条写明剩余次数并可登录，输入框与发送按钮不同名', async () => {
+    renderExistingGroup({
+      conversationId: 'group-three',
+      messages: answered,
+      viewer: GUEST_VIEWER,
+    });
+
+    expect(await screen.findByText('还剩 3 次免费对话。登录后这些对话留在账号里')).toBeVisible();
+    expect(screen.getByRole('button', { name: '登录' })).toBeVisible();
+    const field = await screen.findByRole('textbox', { name: '说点什么' });
+    expect(field).toHaveAttribute('placeholder', '追问，或 @ 一位智者');
+    expect(screen.getByRole('button', { name: '发送' })).toBeVisible();
+  });
+
+  it('游客次数用尽：弹单键窗「免费体验用完了」，错误不进对话流', async () => {
+    renderExistingGroup({
+      conversationId: 'group-three',
+      messages: answered,
+      viewer: GUEST_VIEWER,
+      startError: new ConversationError('guest-exhausted', '免费体验用完了'),
+    });
+
+    await userEvent.type(await screen.findByRole('textbox', { name: '说点什么' }), '还能再问吗？');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('免费体验用完了')).toBeVisible();
+    expect(within(dialog).getAllByRole('button')).toHaveLength(1);
+    expect(within(dialog).getByRole('button', { name: '去登录' })).toBeVisible();
+    expect(screen.queryByText('这一轮没接住，已写的内容都留着。')).not.toBeInTheDocument();
+    expect(screen.queryByText('还能再问吗？')).not.toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: '去登录' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '说点什么' })).toBeEnabled();
+  });
+});
