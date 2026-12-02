@@ -1,0 +1,393 @@
+{
+ "generatedAt": "2026-11-29",
+ "source": "lunyu-x / lunyu.chat",
+ "items": [
+  {
+   "file": "assets/portraits/sage-1.webp",
+   "subject": "苏格拉底",
+   "philosopher_id": 1,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1774872418110_0j2539_a0a9afee_69f6b4ae.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-13.webp",
+   "subject": "孙子",
+   "philosopher_id": 13,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1775827392533_iaf8px_b974e45e_ca187f5c.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-14.webp",
+   "subject": "秦始皇",
+   "philosopher_id": 14,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1775829897314_47hyqu_d221c9e1_eb72bc98.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-15.webp",
+   "subject": "王阳明",
+   "philosopher_id": 15,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1775829454861_9gcwvk_3470527a_d1a3fa4e.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-16.webp",
+   "subject": "诸葛亮",
+   "philosopher_id": 16,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1775828175177_lfo3in_4005e2c3_3385445b.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-17.webp",
+   "subject": "爱因斯坦",
+   "philosopher_id": 17,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1775830713392_9obzg5_46e7c408_4302d989.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-18.webp",
+   "subject": "牛顿",
+   "philosopher_id": 18,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1775830336074_p2414f_ed89f6eb_b4752776.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-19.webp",
+   "subject": "乔布斯",
+   "philosopher_id": 19,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1775831062159_4g840g_2a286774_21ef2798.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-2.webp",
+   "subject": "亚里士多德",
+   "philosopher_id": 2,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1774870068877_lsq6wt_eb2b8a74_0808c7d1.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-20.webp",
+   "subject": "马斯克",
+   "philosopher_id": 20,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1775831819551_836uku_3865ccdf_37da16bf.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-22.webp",
+   "subject": "马克思",
+   "philosopher_id": 22,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1775830526811_5451f6_6dbee467_373d01a1.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-23.webp",
+   "subject": "芒格",
+   "philosopher_id": 23,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1775830885439_40vw3f_221571e7_d071a53e.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-24.webp",
+   "subject": "卢梭",
+   "philosopher_id": 24,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776342579706_k4kkfv_13c33e0f_9ea9cb1b.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-25.webp",
+   "subject": "康德",
+   "philosopher_id": 25,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776342835082_dji9uf_4976cd04_8fde7461.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-28.webp",
+   "subject": "李白",
+   "philosopher_id": 28,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776427980780_8psdub_c950668c_f7593454.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-29.webp",
+   "subject": "李清照",
+   "philosopher_id": 29,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776428059732_nnt2l2_81fd86a7_98bc326c.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-3.webp",
+   "subject": "孔子",
+   "philosopher_id": 3,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1774870517217_bwhvv7_0b004bae_342686d4.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-31.webp",
+   "subject": "韩信",
+   "philosopher_id": 31,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776429009252_7jcxo3_8b1b7289_d5da7287.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-34.webp",
+   "subject": "法拉第",
+   "philosopher_id": 34,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776665535300_ast0ok_61bd204e_057b4c2d.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-35.webp",
+   "subject": "达尔文",
+   "philosopher_id": 35,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776665747427_4pnkgo_7f6a0a5e_b9cb17be.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-36.webp",
+   "subject": "陀思妥耶夫斯基",
+   "philosopher_id": 36,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776665911909_3ebqvd_08ed54cd_99c59a7f.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-37.webp",
+   "subject": "弗洛伊德",
+   "philosopher_id": 37,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776666105805_j1dln7_e75b1a13_5a8ce9cb.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-38.webp",
+   "subject": "居里夫人",
+   "philosopher_id": 38,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776666584732_vfam3b_09239286_af96d0cd.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-39.webp",
+   "subject": "鲁迅",
+   "philosopher_id": 39,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776667848145_w37a80_0d861f48_5a9b754f.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-4.webp",
+   "subject": "老子",
+   "philosopher_id": 4,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1774870492627_fvszw2_16fe627b_75e0cddc.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-41.webp",
+   "subject": "维特根斯坦",
+   "philosopher_id": 41,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776669784473_jcoj86_c5ea26a6_329128c3.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-42.webp",
+   "subject": "格雷厄姆",
+   "philosopher_id": 42,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776670100384_q8c4sr_659ae8ee_3d83e2b3.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-43.webp",
+   "subject": "冯·诺依曼",
+   "philosopher_id": 43,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776670340403_8yqc9e_dd656f15_04a248ec.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-44.webp",
+   "subject": "图灵",
+   "philosopher_id": 44,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776670529669_n2l0ls_29a9a407_c1655465.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-45.webp",
+   "subject": "香农",
+   "philosopher_id": 45,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776670694188_c4htk8_6e11fb87_386203d2.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-46.webp",
+   "subject": "巴菲特",
+   "philosopher_id": 46,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776670969891_4midy4_4b6304de_d2f03579.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-47.webp",
+   "subject": "索罗斯",
+   "philosopher_id": 47,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776671221675_peazog_c36c1be8_d23bdcfb.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-5.webp",
+   "subject": "柏拉图",
+   "philosopher_id": 5,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1775200826839_0dmzck_0fc6d7a0_3d24de77.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-50.webp",
+   "subject": "稻盛和夫",
+   "philosopher_id": 50,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776840827887_88t9gu_0322e44a_7b2c3774.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-51.webp",
+   "subject": "贝索斯",
+   "philosopher_id": 51,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1776840289477_8rbruh_b6b5df87_37dc613a.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-52.webp",
+   "subject": "曹操",
+   "philosopher_id": 52,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1777086887924_u2w1ga_9b984e65_1d40c2e4.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-53.webp",
+   "subject": "荣格",
+   "philosopher_id": 53,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1777096546941_lb9zgg_878ca53c_36c5d42e.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-55.webp",
+   "subject": "尼采",
+   "philosopher_id": 55,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1777098914861_37pzo7_2d3b646f_6f670a0c.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-56.webp",
+   "subject": "雷·达利欧",
+   "philosopher_id": 56,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1777544797220_rm3jyz_d0df5a42_7390ad53.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-57.webp",
+   "subject": "刘邦",
+   "philosopher_id": 57,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1777545152306_o0utjr_27f82a9e_d0558edf.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-58.webp",
+   "subject": "刘备",
+   "philosopher_id": 58,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1777545733648_ah8u1m_19463ef9_15bf6596.jpg",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-6.webp",
+   "subject": "庄子",
+   "philosopher_id": 6,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1775202257093_jo0r4q_d669e7e0_d3c34196.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  },
+  {
+   "file": "assets/portraits/sage-60.webp",
+   "subject": "悉达多-乔达摩",
+   "philosopher_id": 60,
+   "variant": "avatar_256",
+   "source": "https://lunyu.chat/api/philosophers",
+   "avatar_key": "avatars/philosopher_1786281460707_l48wbr_9b9656ad_a6262524.png",
+   "note": "论鱼自有素材，取自产品接口的签名 URL；仅用于本项目原型"
+  }
+ ]
+}

@@ -1,0 +1,134 @@
+/* 论鱼 lunyu-0 — 产品层 token
+   品牌层来自 Open Design 的 user:lunyu-chat；本文件只做两件事：
+   1) 把颜色收敛到七色封闭集合与它们的派生
+   2) 补上移动端需要而品牌层没有的刻度（字号、间距、圆角、阴影、动效、层级）
+   代码只消费 var(--*)，不写十六进制字面量。 */
+
+:root {
+  /* ---------- 颜色：七色封闭集合 ---------- */
+  --color-bg: #fafaf7;          /* 宣纸白，页面底 */
+  --color-surface: #ffffff;     /* 卡片白，抬起表面 */
+  --color-ink: #151515;         /* 墨，标题与正文 */
+  --color-ink-muted: #77736b;   /* 次级墨，生卒年与说明 */
+  --color-line: #e6e2da;        /* 纸边，1px 分隔与描边 */
+  --color-accent: #e60012;      /* 论鱼红，主行动与危险 */
+  --color-accent-2: #036eb8;    /* 论鱼蓝，智者姓名与信息 */
+
+  /* 派生：不引入新色相，只做透明度与混合 */
+  --color-ink-04: rgba(21, 21, 21, 0.04);   /* 悬停底 */
+  --color-ink-08: rgba(21, 21, 21, 0.08);   /* 按下底、骨架屏 */
+  --color-ink-16: rgba(21, 21, 21, 0.16);   /* 遮罩浅 */
+  --color-ink-48: rgba(21, 21, 21, 0.48);   /* 遮罩 */
+  --color-accent-soft: rgba(230, 0, 18, 0.06);
+  --color-accent-2-soft: rgba(3, 110, 184, 0.06);
+  --color-accent-line: rgba(230, 0, 18, 0.24);
+
+  /* 语义别名：只有两个信号色相，成功态用墨色 + 对勾图形表达 */
+  --color-danger: var(--color-accent);
+  --color-danger-soft: var(--color-accent-soft);
+  --color-info: var(--color-accent-2);
+  --color-info-soft: var(--color-accent-2-soft);
+  --color-success: var(--color-ink);
+  --color-disabled-ink: var(--color-ink-muted);
+  --color-disabled-bg: var(--color-ink-04);
+  --color-on-accent: #ffffff;
+
+  /* ---------- 渐变：只用于标题、主 CTA、肖像环、2px 分隔、图标圆盘 ---------- */
+  --gradient-brand: linear-gradient(96deg, #e60012 0%, #036eb8 100%);
+
+  /* ---------- 字体 ---------- */
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font-mono: "SF Mono", SFMono-Regular, ui-monospace, Menlo, Consolas, monospace;
+
+  /* ---------- 字号：7 档，行高固定 ---------- */
+  --text-display-1: 32px;  --leading-display-1: 40px;
+  --text-display-2: 28px;  --leading-display-2: 36px;
+  --text-title-1: 24px;    --leading-title-1: 32px;
+  --text-title-2: 20px;    --leading-title-2: 28px;
+  --text-body-1: 17px;     --leading-body-1: 26px;
+  --text-body-2: 15px;     --leading-body-2: 24px;
+  --text-caption: 13px;    --leading-caption: 20px;
+  --text-micro: 11px;      --leading-micro: 16px;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* ---------- 间距：4 基线 ---------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+  --space-24: 96px;
+
+  /* 页面级节奏 */
+  --page-padding-x: 20px;
+  --section-gap: 40px;
+  --block-gap: 24px;
+  --list-gap: 12px;
+
+  /* ---------- 圆角：4 档 + 胶囊 ---------- */
+  --radius-control: 12px;   /* 输入、次级按钮 */
+  --radius-chip: 8px;       /* 标签、页头按钮 */
+  --radius-card: 18px;      /* 卡片、弹层 */
+  --radius-sheet: 24px;     /* 底部抽屉顶部两角 */
+  --radius-pill: 9999px;    /* 主 CTA、头像框 */
+
+  /* ---------- 描边 ---------- */
+  --border-hairline: 1px;
+  --border-emphasis: 2px;
+
+  /* ---------- 阴影：只给浮层，内容卡片永不用 ---------- */
+  --shadow-sheet: 0 -8px 32px rgba(21, 21, 21, 0.08);
+  --shadow-dialog: 0 16px 48px rgba(21, 21, 21, 0.12);
+  --shadow-toast: 0 4px 16px rgba(21, 21, 21, 0.10);
+
+  /* ---------- 动效：3 档时长，1 条缓动 ---------- */
+  --duration-state: 120ms;   /* 悬停、按下、聚焦 */
+  --duration-enter: 200ms;   /* 淡入、展开 */
+  --duration-sheet: 320ms;   /* 抽屉、转场 */
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* ---------- 层级 ---------- */
+  --z-content: 0;
+  --z-sticky: 10;
+  --z-header: 20;
+  --z-sheet: 30;
+  --z-dialog: 40;
+  --z-toast: 50;
+
+  /* ---------- 尺寸与触控 ---------- */
+  --control-height-primary: 48px;  /* 胶囊主 CTA */
+  --control-height-base: 44px;     /* 触控下限 */
+  --control-height-compact: 36px;  /* 页头次级按钮 */
+  --touch-min: 44px;
+  --portrait-size-sage: 80px;
+  --portrait-size-list: 56px;
+  --portrait-size-bubble: 32px;
+  --avatar-ring: 2px;
+  --appbar-height: 52px;
+  --composer-height: 64px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  /* ---------- 版式 ---------- */
+  --layout-mobile-width: 390px;
+  --layout-content-max: 480px;    /* 移动内容列上限 */
+  --layout-desktop-max: 1280px;
+  --measure: 34em;                /* 正文行宽上限，约 65–75 西文字符 */
+}
+
+/* 布局规则不派生 token，只派生排布 */
+@media (min-width: 768px) {
+  :root { --page-padding-x: 32px; --section-gap: 56px; }
+}
+@media (min-width: 1024px) {
+  :root { --page-padding-x: 40px; --section-gap: 64px; }
+}
