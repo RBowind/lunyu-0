@@ -4,7 +4,7 @@
 
 **Blocked by:** 04, 07, 12, 13, 15, 16
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] 预置 500 条消息的群聊进首屏 ≤ 3s，连续滚动 20 轮 ≥ 50fps（中端安卓真机）
 - [x] 对比度、焦点可见、热区三条底线逐屏抽查通过

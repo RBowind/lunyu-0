@@ -11,7 +11,7 @@
 只拿到 `ack`、`seat_done`、`error` 三帧。
 
 **Category:** bug
-**Status:** needs-triage
+**Status:** ready-for-human
 
 - [x] 中断时事件流在 `seat_done`（status=cut）之后补一帧 `round_paused`，载荷为 `{"roundId":"...","messageId":"..."}`，流在此结束
 - [x] 私聊、群聊与 `continue` 的三条暂停路径都下发

@@ -9,4 +9,8 @@
 **Evidence:** `internal/app/conversation/start_round.go` 的 `Execute` 没有处理已存在的暂停轮。
 
 **Category:** bug
-**Status:** needs-triage
+**Status:** ready-for-human
+
+## Comments
+
+- 2026-12-02 已由议题 12 实现：开轮前把本会话 `paused` 轮置 `halted` 并保留已写正文；该逻辑在审查修复中并入 `ReclaimStaleRounds`。用例见 `internal/app/conversation` 的暂停轮让位测试。

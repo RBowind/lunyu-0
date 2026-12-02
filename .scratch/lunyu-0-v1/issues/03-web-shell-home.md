@@ -4,7 +4,7 @@
 
 **Blocked by:** 01, 02
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] 首页主态在 390 宽下与基准图一致（只允许字体渲染差异）
 - [ ] 目录请求只发生一次，进私聊不再请求

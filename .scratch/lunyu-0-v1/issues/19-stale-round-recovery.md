@@ -10,7 +10,7 @@
 `internal/adapter/postgres/conversation_repository.go` 也没有按 `updated_at` 取轮的方法。
 
 **Category:** bug
-**Status:** needs-triage
+**Status:** ready-for-human
 
 - [x] 开轮前在同一仓储事务里把 `generating` 且 `updated_at` 早于 120 秒的轮置 `halted`，对应未定稿消息置 `cut`
 - [x] `paused` 轮一并置 `halted`，与议题 12 的「另起话题时提前终止」合并成一处

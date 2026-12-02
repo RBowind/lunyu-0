@@ -4,7 +4,7 @@
 
 **Blocked by:** 10, 09
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] 同屏同一时刻只有一处「正在说」，其余为「思考中」
 - [x] 第 N 位生成的上下文包含本轮前 N−1 位已落定正文（用可核对的提示词断言）

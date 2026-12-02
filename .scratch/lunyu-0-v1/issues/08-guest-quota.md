@@ -4,7 +4,7 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] 同一设备连发三轮后第四轮被拒，弹窗只有「去登录」
 - [x] 换设备标识但同一出口仍按出口计数，可用次数取两侧较小值

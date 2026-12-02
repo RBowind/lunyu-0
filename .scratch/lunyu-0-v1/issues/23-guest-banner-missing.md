@@ -10,7 +10,7 @@
 游客提醒条只出现在首页（`HomePage.tsx`）。
 
 **Category:** bug
-**Status:** needs-triage
+**Status:** ready-for-human
 
 - [x] 私聊顶部有游客提醒条：写明剩余次数，右侧「登录」（S02.6）
 - [x] 群聊顶部有游客提醒条：写明剩余次数，右侧「登录」（S03.6）

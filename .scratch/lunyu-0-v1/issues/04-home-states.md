@@ -4,7 +4,7 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] 加载态只显示骨架与在加载，全程不出现空态文案
 - [ ] 空态只有说明与「重新载入」，不渲染占位肖像

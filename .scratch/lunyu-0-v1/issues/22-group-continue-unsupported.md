@@ -11,4 +11,8 @@
 客户端用例 `src/contexts/conversation/ui/GroupChatPage.test.tsx` 只验到请求发出为止。
 
 **Category:** bug
-**Status:** needs-triage
+**Status:** ready-for-human
+
+## Comments
+
+- 2026-12-02 已由议题 12 实现：群聊 `retry` / `next` 走同一 `POST /api/v1/rounds/{id}/continue`，按座位续跑余下座位；用例见 `internal/app/conversation/continue_round_test.go` 与 `internal/adapter/http` 的群聊续轮用例。

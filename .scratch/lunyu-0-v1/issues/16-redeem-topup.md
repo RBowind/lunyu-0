@@ -4,7 +4,7 @@
 
 **Blocked by:** 09, 14
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] 同一邀请码第二次提交同一账号返回已用过，不重复入账
 - [x] 同一兑换码被第二个账号使用时返回已用过

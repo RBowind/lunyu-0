@@ -4,7 +4,7 @@
 
 **Blocked by:** 08, 14
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] 登录后认领，游客期间发起的会话出现在账号历史里
 - [x] 重复提交认领返回 0，不重复改挂

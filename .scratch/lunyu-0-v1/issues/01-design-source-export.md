@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] design/source/ 下有三屏十八态源文件与组件库页，可视令牌与设计源逐字一致
 - [x] design/screens.md 每屏一行，含屏编号、目的、状态矩阵、对应源文件节点

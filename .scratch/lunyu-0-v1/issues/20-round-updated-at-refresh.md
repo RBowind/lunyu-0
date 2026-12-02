@@ -8,7 +8,7 @@
 **Evidence:** `internal/adapter/postgres/conversation_repository.go` 里没有定时刷新的写法。
 
 **Category:** bug
-**Status:** needs-triage
+**Status:** ready-for-human
 
 - [x] 轮在生成期间至少每 10 秒刷新一次 `rounds.updated_at`
 - [x] 心跳只作用于 `generating` 轮，暂停/结清后自然停止

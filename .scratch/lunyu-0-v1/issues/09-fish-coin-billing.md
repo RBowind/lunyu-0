@@ -4,7 +4,7 @@
 
 **Blocked by:** 08
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] 首字到达计一条 40，首字前失败不计，停止或出错已出首字照计不退
 - [x] 并发两次开轮不会把余额扣成负数，第二个请求按余额不足处理

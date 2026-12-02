@@ -9,7 +9,7 @@
 **Evidence:** `src/contexts/conversation/ui/useGroupRound.ts` 的错误分支。
 
 **Category:** bug
-**Status:** needs-triage
+**Status:** ready-for-human
 
 - [x] 群聊游客次数用尽（服务端 403 `GUEST_EXHAUSTED`）时弹「免费体验用完了」单键窗，主行动「去登录」
 - [x] 该错误不写进对话流，输入位保持可用

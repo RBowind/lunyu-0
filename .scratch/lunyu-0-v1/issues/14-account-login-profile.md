@@ -4,7 +4,7 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] 登录后回到进入前的位置，本服务不出现登录页
 - [x] 首次进入对话前弹资料浮层，填完不再出现；昵称上限 12 字

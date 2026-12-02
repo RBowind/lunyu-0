@@ -7,7 +7,7 @@
 **Evidence:** `src/contexts/catalog/ui/HomePage.tsx` 里该按钮没有 `onClick`。
 
 **Category:** bug
-**Status:** needs-triage
+**Status:** ready-for-human
 
 - [x] 有旧名单的错误态下，「先聊上次的」回到上次的私聊（`/sages/:sageId`）
 - [x] 上次是群聊时进入那个群聊会话页（`/group/:conversationId`）

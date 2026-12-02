@@ -4,7 +4,7 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] 假实现触发中途断流后，该条定稿为未说完，轮停在暂停状态
 - [x] 行内说明与两个出口同时出现，不自动重连

@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] GET /api/v1/sages 返回 43 条，字段与契约一致，lifeLabel 由服务端派生
 - [x] 迁移能从空库一路建到最新，种子可重跑且不产生重复

@@ -4,7 +4,7 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] 提题页提交空话题只在原页提示，不跳页不发请求
 - [x] 匹配中阵容条为占位并说明正在匹配，不出现 0 位

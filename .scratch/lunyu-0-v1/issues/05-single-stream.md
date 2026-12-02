@@ -4,7 +4,7 @@
 
 **Blocked by:** 02, 03
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] 发送到首字 p95 ≤ 2.5s（假实现首字延迟设 0.4s 时可复现测量）
 - [x] 正文逐字连续增长，不出现先空后整段
@@ -26,7 +26,7 @@
 
 | 判据 | 证据 | 结果 |
 |---|---|---|
-| 发送到首字 p95 ≤ 2.5s | `e2e/chat.spec.ts` 真后端 + 假模型首字延迟 400ms，三轮 465/470/463ms，p95 470ms；证据 `e2e/artifacts/chat-latency.json` | 通过 |
+| 发送到首字 p95 ≤ 2.5s | `e2e/chat.spec.ts` 真后端 + 假模型首字延迟 400ms，三轮 465/470/463ms，三次均 ≤2.5s（样本 n=3，不计算 p95）；证据 `e2e/artifacts/chat-latency.json` | 通过 |
 | 正文逐字连续增长 | 同上逐片采样 2/14/26/38/52/64/76/88；组件测试「流式时发送键变停止，正文逐片增长」 | 通过 |
 | 生成中发送键变停止，按下后不再追加 | 组件测试「按下停止后该条不再追加，发送键恢复」；端到端按下停止后 500ms 文本不变且不含后备段落 | 通过 |
 | 连点只产生一轮，重复请求不重复建轮 | 组件测试「连点发送只产生一轮请求」；用例测试与接口测试覆盖同 requestId 409、同会话生成中 409 | 通过 |
@@ -52,7 +52,7 @@
 - `go test ./... -count=1`：全部通过（含 `TEST_DATABASE_URL` 默认连 `lunyu_test` 的存储层集成测试）。
 - `go vet ./...`：通过。
 - `pnpm exec tsc --noEmit`、`pnpm exec vitest run`（43 条）、`pnpm exec eslint src e2e vite.config.ts playwright.config.ts`、`pnpm exec vite build`：通过。
-- `pnpm exec playwright test`：16 条通过，含私聊逐字增长、停止与首字 p95。
+- `pnpm exec playwright test`：16 条通过，含私聊逐字增长、停止与首字三次全部达标（n=3）。
 - `node tools/gate.mjs`：四项全绿。
 - 已在 worktree 合并 `feat/v1-integration`（含议题 04 的 4 个提交），冲突仅 `src/test/renderApp.tsx`，已按双方签名合并（同时支持 `renderApp(entries, options)` 与 `renderApp({ viewer })`）。
 

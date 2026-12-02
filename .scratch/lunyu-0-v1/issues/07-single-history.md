@@ -4,7 +4,7 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] 历史未到时显示骨架与「历史记录在加载」，不出现空态
 - [x] 取回失败转断流行内说明与重试，不新建会话

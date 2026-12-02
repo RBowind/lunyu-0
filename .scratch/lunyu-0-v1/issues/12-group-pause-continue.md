@@ -4,7 +4,7 @@
 
 **Blocked by:** 11, 06
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] 某位中断后轮停在暂停态，余下座位未开始，两个出口都在
 - [x] 「重试他」续写该位后按顺序把余下座位跑完，不重复已出现内容

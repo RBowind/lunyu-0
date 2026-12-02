@@ -4,7 +4,7 @@
 
 **Blocked by:** 11
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] 追问新开一轮，阵容不变，全部座位重新应答
 - [x] 点名只由被点者应答一次，阵容不变、不新增座位
