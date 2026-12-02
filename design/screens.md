@@ -52,6 +52,7 @@ node tools/export-design.mjs --source "<Open Design 项目目录>"
 3. **素材路径**：序列化时把 `src="assets/` 改写为 `src="../assets/`，因为静态页在 `screens/` 子目录。
 4. **S01.1 登录态**：见 §6 DS-01。
 5. **浮层坐标**：原型把浮层的 `left/top/width/height` 按缩放后的机身矩形写成内联值，属于外壳坐标。导出页去掉该内联值，改用 `.frame .od-dialog { position: absolute }` 定位；滚动容器 `.scroll` 的内边距也改用页内规则，不把间距留在素材上。
+6. **滚动位置**：静态页固定在滚动容器顶部；原型在私聊与群聊主态会自动滚到底部。DOM 是同一份，基准图以静态页顶部为准。
 
 ## 2 视觉语言
 
