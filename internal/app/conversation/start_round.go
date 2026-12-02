@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"net/netip"
+	"strings"
 	"time"
 
 	"lunyu/internal/domain/conversation"
@@ -296,6 +297,8 @@ func (uc *StartRound) streamSeats(
 	billing *billingState,
 	sink EventSink,
 ) error {
+	// 前面各席说完就把正文攒进来，后一席接着讲。
+	earlier := make([]SeatSpeech, 0, len(seats))
 	for index, item := range seats {
 		reply := replies[index]
 		if announce {
@@ -304,9 +307,13 @@ func (uc *StartRound) streamSeats(
 				return nil
 			}
 		}
-		if !uc.streamSeat(ctx, reply, replies[index+1:], item.sage, userInput, billing, sink) {
+		written, ok := uc.streamSeat(
+			ctx, reply, replies[index+1:], item.sage, userInput, earlier, billing, sink,
+		)
+		if !ok {
 			return nil
 		}
+		earlier = append(earlier, SeatSpeech{Seat: item.number, SageName: item.sage.Name, Text: written})
 	}
 
 	charged := 0
@@ -322,39 +329,46 @@ func (uc *StartRound) streamSeats(
 	return sink.RoundSettled(round.ID, conversation.RoundSettled, charged, uc.settleBalance(ctx, billing))
 }
 
-// streamSeat 生成一位的正文；返回 false 表示本轮停在这里。
+// streamSeat 生成一位的正文；返回这一位已落定的正文，ok 为 false 表示本轮停在这里。
 func (uc *StartRound) streamSeat(
 	ctx context.Context,
 	reply conversation.Message,
 	remaining []conversation.Message,
 	sage SageProfile,
 	userInput string,
+	earlier []SeatSpeech,
 	billing *billingState,
 	sink EventSink,
-) bool {
+) (string, bool) {
 	upstreamCtx, cancelUpstream := context.WithCancel(ctx)
 	defer cancelUpstream()
 
-	stream, err := uc.generator.Generate(upstreamCtx, GenerateRequest{Sage: sage, Input: userInput})
+	stream, err := uc.generator.Generate(
+		upstreamCtx, GenerateRequest{Sage: sage, Input: userInput, Earlier: earlier},
+	)
 	if err != nil {
 		uc.cutSeat(ctx, reply, nil, sink, true)
-		return false
+		return "", false
 	}
 
+	var written strings.Builder
 	var firstTextAt *time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			cancelUpstream()
 			uc.abort(ctx, []conversation.Message{reply}, reply.RoundID)
-			return false
+			return "", false
 		case delta, ok := <-stream:
 			if !ok {
-				return uc.finishSeat(ctx, reply, firstTextAt, sink)
+				if !uc.finishSeat(ctx, reply, firstTextAt, sink) {
+					return "", false
+				}
+				return written.String(), true
 			}
 			if delta.Err != nil {
 				uc.cutSeat(ctx, reply, firstTextAt, sink, true)
-				return false
+				return "", false
 			}
 			if delta.Text == "" {
 				continue
@@ -367,31 +381,32 @@ func (uc *StartRound) streamSeat(
 					if err != nil {
 						cancelUpstream()
 						uc.cutSeat(ctx, reply, nil, sink, true)
-						return false
+						return "", false
 					}
 					if !charged {
 						cancelUpstream()
 						uc.haltSeat(ctx, billing, reply, remaining, sink)
-						return false
+						return "", false
 					}
 					billing.charged++
 				}
 				if err := uc.repository.MarkMessageSpeaking(ctx, reply.ID, at); err != nil {
 					cancelUpstream()
 					uc.cutSeat(ctx, reply, nil, sink, true)
-					return false
+					return "", false
 				}
 				firstTextAt = &at
 			}
 			if err := uc.repository.AppendMessageText(ctx, reply.ID, delta.Text); err != nil {
 				cancelUpstream()
 				uc.cutSeat(ctx, reply, firstTextAt, sink, true)
-				return false
+				return "", false
 			}
+			written.WriteString(delta.Text)
 			if err := sink.Delta(reply.ID, delta.Text); err != nil {
 				cancelUpstream()
 				uc.abort(ctx, []conversation.Message{reply}, reply.RoundID)
-				return false
+				return "", false
 			}
 		}
 	}
