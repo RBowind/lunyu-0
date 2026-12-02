@@ -25,7 +25,9 @@ function sseResponse(frames: readonly string[]): Response {
   });
 }
 
-function makePort(handler: (call: FetchCall) => Response) {
+type PortOptions = { readonly mode?: 'account' | 'guest' };
+
+function makePort(handler: (call: FetchCall) => Response, options: PortOptions = {}) {
   const calls: FetchCall[] = [];
   const fetchImpl: typeof fetch = (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -36,6 +38,8 @@ function makePort(handler: (call: FetchCall) => Response) {
   const port = createHttpConversationPort({
     baseUrl: 'http://api.test',
     accountRef: 'acc-1',
+    guestId: 'guest-1',
+    mode: options.mode ?? 'account',
     fetchImpl,
   });
   return { port, calls };
@@ -138,5 +142,38 @@ describe('会话 HTTP 适配器', () => {
     };
 
     await expect(collect()).rejects.toMatchObject({ code: 'round-in-progress' });
+  });
+});
+describe('游客会话适配器', () => {
+  it('游客模式只带设备标识，不带账号凭证', async () => {
+    const { port, calls } = makePort(
+      () => jsonResponse({ conversationId: 'c1', kind: 'single', seats: null, created: true }),
+      { mode: 'guest' },
+    );
+
+    await port.openSingle(3, signal);
+
+    const headers = new Headers(calls[0]?.init?.headers);
+    expect(headers.get('X-Guest-Id')).toBe('guest-1');
+    expect(headers.get('Authorization')).toBeNull();
+  });
+
+  it('游客次数用尽映射为 guest-exhausted', async () => {
+    const { port } = makePort(() => jsonResponse({ code: 'GUEST_EXHAUSTED' }, 403), {
+      mode: 'guest',
+    });
+
+    const collect = async () => {
+      for await (const event of port.startRound({
+        conversationId: 'c1',
+        requestId: 'req-1',
+        input: '第四问',
+        signal,
+      })) {
+        void event;
+      }
+    };
+
+    await expect(collect()).rejects.toMatchObject({ code: 'guest-exhausted' });
   });
 });

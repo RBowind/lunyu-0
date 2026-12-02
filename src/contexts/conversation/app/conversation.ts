@@ -25,6 +25,7 @@ export type ConversationErrorCode =
   | 'round-in-progress'
   | 'invalid-input'
   | 'unauthenticated'
+  | 'guest-exhausted'
   | 'unavailable'
   | 'invalid-response'
   | 'aborted';

@@ -14,8 +14,14 @@ export function App() {
   const [directoryPort] = useState(() =>
     createHttpSageDirectory(createHttpClient({ baseUrl: apiBaseUrl })),
   );
-  const [conversationPort] = useState(() => createHttpConversationPort({ baseUrl: apiBaseUrl }));
   const [balanceReader] = useState(createFixtureBalanceReader);
+  // 议题 14 接入真实账号后，这里换成登录态判断。
+  const [conversationPort] = useState(() =>
+    createHttpConversationPort({
+      baseUrl: apiBaseUrl,
+      mode: balanceReader.read().authed ? 'account' : 'guest',
+    }),
+  );
 
   return (
     <AppProviders

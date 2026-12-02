@@ -13,7 +13,7 @@ import {
 import type { StreamEvent } from '../../domain/streamEvent';
 import { parseSseStream } from './sse';
 import { parseStreamEvent } from './streamProtocol';
-import { readDevAccountRef } from './identity';
+import { readDevAccountRef, readGuestId } from './identity';
 
 const conversationSchema = z.object({
   conversationId: z.string().min(1),
@@ -42,6 +42,8 @@ const errorSchema = z.object({ code: z.string() });
 export type HttpConversationOptions = {
   readonly baseUrl: string;
   readonly accountRef?: string;
+  readonly guestId?: string;
+  readonly mode?: 'account' | 'guest';
   readonly fetchImpl?: typeof fetch;
 };
 
@@ -56,6 +58,9 @@ async function readErrorCode(response: Response): Promise<string | null> {
 
 function mapHttpError(status: number, code: string | null): ConversationError {
   if (status === 401) return new ConversationError('unauthenticated', '需要凭证才能进入对话');
+  if (status === 403 && code === 'GUEST_EXHAUSTED') {
+    return new ConversationError('guest-exhausted', '免费体验用完了');
+  }
   if (status === 404 && code === 'SAGE_OFFLINE') {
     return new ConversationError('sage-offline', '这位智者暂时不在');
   }
@@ -78,13 +83,15 @@ function mapMessage(dto: MessagePage['items'][number]): Message {
 
 export function createHttpConversationPort(options: HttpConversationOptions): ConversationPort {
   const doFetch = options.fetchImpl ?? globalThis.fetch;
+  const mode = options.mode ?? 'account';
   const accountRef = options.accountRef ?? readDevAccountRef();
+  const guestId = options.guestId ?? (mode === 'guest' ? readGuestId() : '');
   const baseUrl = options.baseUrl;
 
-  const baseHeaders = (): Record<string, string> => ({
-    Accept: 'application/json',
-    Authorization: `Bearer dev:${accountRef}`,
-  });
+  const baseHeaders = (): Record<string, string> =>
+    mode === 'guest'
+      ? { Accept: 'application/json', 'X-Guest-Id': guestId }
+      : { Accept: 'application/json', Authorization: `Bearer dev:${accountRef}` };
 
   async function parseJson<T>(response: Response, schema: z.ZodType<T>, label: string): Promise<T> {
     if (!response.ok) {

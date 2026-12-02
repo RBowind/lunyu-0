@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { isAbortError } from '../app/conversation';
+import { ConversationError, isAbortError } from '../app/conversation';
 import type { MessageStatus } from '../domain/message';
 import { useConversationPort } from './conversationProvider';
 
@@ -33,9 +33,11 @@ function delay(milliseconds: number): Promise<void> {
 export function useRoundStream({
   conversationId,
   onSettled,
+  onGuestExhausted,
 }: {
   conversationId: string | undefined;
   onSettled: () => Promise<unknown>;
+  onGuestExhausted?: () => void;
 }) {
   const port = useConversationPort();
   const [state, setState] = useState<RoundState>(idleState);
@@ -59,6 +61,7 @@ export function useRoundStream({
       });
 
       let finalStatus: MessageStatus = 'cut';
+      let guestExhausted = false;
       try {
         for await (const event of port.startRound({
           conversationId,
@@ -92,6 +95,8 @@ export function useRoundStream({
       } catch (error) {
         if (isAbortError(error)) {
           finalStatus = 'cut';
+        } else if (error instanceof ConversationError && error.code === 'guest-exhausted') {
+          guestExhausted = true;
         } else {
           finalStatus = 'cut';
           setState((current) =>
@@ -100,6 +105,15 @@ export function useRoundStream({
               : current,
           );
         }
+      }
+
+      // 次数用尽时服务端没有建轮，本轮直接结束，不往对话流里写错误。
+      if (guestExhausted) {
+        controllerRef.current = null;
+        sendingRef.current = false;
+        setState(idleState);
+        onGuestExhausted?.();
+        return;
       }
 
       setState((current) =>
@@ -114,7 +128,7 @@ export function useRoundStream({
       sendingRef.current = false;
       setState(idleState);
     },
-    [conversationId, onSettled, port],
+    [conversationId, onGuestExhausted, onSettled, port],
   );
 
   const stop = useCallback(() => {
