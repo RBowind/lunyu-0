@@ -1,5 +1,5 @@
 // Command seedgen 从设计源提取的 JSON 生成种子迁移，派生字段只用领域规则计算。
-// 用法：go run ./tools/seedgen [-in migrations/data/sages.json] [-up migrations/000002_seed_sages.up.sql] [-down migrations/000002_seed_sages.down.sql]
+// 用法（在 services/api 下）：go run ./cmd/seedgen [-in migrations/data/sages.json] [-up migrations/000002_seed_sages.up.sql] [-down migrations/000002_seed_sages.down.sql]
 package main
 
 import (
@@ -51,7 +51,7 @@ func run(input, upPath, downPath string) error {
 
 	var up strings.Builder
 	up.WriteString("-- 由 tools/seedgen 生成，数据来源为设计源 data.js 的 SAGES 数组，不要手改。\n")
-	up.WriteString("-- 重新生成：node tools/extract-sages.mjs <data.js> && go run ./tools/seedgen\n")
+	up.WriteString("-- 重新生成：node tools/extract-sages.mjs <data.js> && cd services/api && go run ./cmd/seedgen\n")
 	up.WriteString("-- status 不在冲突更新列里：重跑种子不覆盖后台已下架的智者。\n")
 	up.WriteString("insert into sages (id, name, title, thoughts, portrait_url, welcome, questions, persona_prompt, birth_label, death_label, life_label, status, sort_order)\nvalues\n")
 	for i, sage := range sages {

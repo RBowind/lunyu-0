@@ -13,7 +13,7 @@ import {
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const artifactsDir = path.join(testDir, 'artifacts');
-const baselineDir = path.join(testDir, '..', 'design', 'baseline');
+const baselineDir = path.join(testDir, '..', '..', '..', 'design', 'baseline');
 
 async function addFixtures(page: Page, fixtures: InjectedFixtures) {
   await page.addInitScript((value: InjectedFixtures) => {

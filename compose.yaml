@@ -5,7 +5,7 @@
 #   docker compose down         停库（数据在内存里，停了就没了）
 #
 # 集成测试读 TEST_DATABASE_URL，默认连 lunyu_test；
-# 端到端读 LUNYU_E2E_DATABASE_URL，默认连 lunyu_dev。
+# 端到端读 LUNYU_E2E_DATABASE_URL，默认连 lunyu_e2e。
 services:
   postgres:
     image: postgres:19

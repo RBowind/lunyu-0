@@ -7,7 +7,7 @@ import { compareToBaseline, compareToDesignCanvas } from './screenshotCompare';
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const artifactsDir = path.join(testDir, 'artifacts');
-const baselinePath = path.join(testDir, '..', 'design', 'baseline', 's01-1-home-default.png');
+const baselinePath = path.join(testDir, '..', '..', '..', 'design', 'baseline', 's01-1-home-default.png');
 
 // 新访客默认是游客态；S01.1 主态要先登录，登录后原地刷新，不跳页。
 async function signIn(page: Page) {

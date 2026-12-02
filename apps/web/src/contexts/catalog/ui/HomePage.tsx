@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import logoUrl from '../../../../design/source/assets/lunyu-logo.png';
+import logoUrl from '../../../../../../design/source/assets/lunyu-logo.png';
 import { BalanceBadge, GuestBar, useViewer } from '../../account/ui';
 import { isQuotaInsufficient } from '../../account/domain/viewer';
 import { AppBar } from '../../../ui';

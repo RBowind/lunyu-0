@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 从设计源的 data.js 提取 SAGES 数组，输出迁移与种子生成用的 JSON。
 // 用法：node tools/extract-sages.mjs <data.js 路径> [输出路径]
-// 输出路径默认 migrations/data/sages.json。设计源只读，不在此处补业务字段。
+// 输出路径默认 services/api/migrations/data/sages.json。设计源只读，不在此处补业务字段。
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -10,7 +10,7 @@ if (!source) {
   console.error("用法：node tools/extract-sages.mjs <data.js 路径> [输出路径]");
   process.exit(1);
 }
-const output = process.argv[3] ?? "migrations/data/sages.json";
+const output = process.argv[3] ?? "services/api/migrations/data/sages.json";
 
 const text = readFileSync(source, "utf8");
 const sages = new Function(`${text}\nreturn SAGES;`)();

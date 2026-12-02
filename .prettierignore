@@ -3,7 +3,7 @@ design/
 docs/
 .scratch/
 tools/
-migrations/
+services/api/migrations/
 AGENTS.md
 .scratch/
 dist/

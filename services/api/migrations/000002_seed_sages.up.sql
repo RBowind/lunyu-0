@@ -1,5 +1,5 @@
 -- 由 tools/seedgen 生成，数据来源为设计源 data.js 的 SAGES 数组，不要手改。
--- 重新生成：node tools/extract-sages.mjs <data.js> && go run ./tools/seedgen
+-- 重新生成：node tools/extract-sages.mjs <data.js> && cd services/api && go run ./cmd/seedgen
 -- status 不在冲突更新列里：重跑种子不覆盖后台已下架的智者。
 insert into sages (id, name, title, thoughts, portrait_url, welcome, questions, persona_prompt, birth_label, death_label, life_label, status, sort_order)
 values

@@ -1,8 +1,8 @@
 @layer reset, base, tokens, components, utilities;
 
-@import '../../design/source/tokens.css' layer(tokens);
-@import '../../design/source/components.css' layer(components);
-@import '../../design/source/prototype.css' layer(components);
+@import '../../../../design/source/tokens.css' layer(tokens);
+@import '../../../../design/source/components.css' layer(components);
+@import '../../../../design/source/prototype.css' layer(components);
 
 @layer utilities {
   html,
