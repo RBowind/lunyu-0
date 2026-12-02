@@ -1,0 +1,120 @@
+// Package fake 实现模型端口的假应答，用于前端联调与自动化测试。
+package fake
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	app "lunyu/internal/app/conversation"
+)
+
+// ErrCut 表示假实现按配置在正文中途断流。
+var ErrCut = errors.New("fake upstream cut")
+
+// Config 是假实现的可调开关。
+type Config struct {
+	FirstTokenDelay time.Duration
+	CutAfterChars   int
+	Empty           bool
+}
+
+// Generator 按固定节奏逐片送出正文。
+type Generator struct {
+	config Config
+}
+
+// New 装配假生成器。
+func New(config Config) *Generator {
+	return &Generator{config: config}
+}
+
+// Generate 先等首字延迟，再按小片送出正文；配置命中时中途断流或直接空应答。
+func (g *Generator) Generate(ctx context.Context, request app.GenerateRequest) (<-chan app.Delta, error) {
+	stream := make(chan app.Delta)
+	go func() {
+		defer close(stream)
+		if !wait(ctx, g.config.FirstTokenDelay) {
+			return
+		}
+		if g.config.Empty {
+			return
+		}
+
+		text := responseText(request)
+		sent := 0
+		for _, piece := range splitPieces(text) {
+			if g.config.CutAfterChars > 0 && sent >= g.config.CutAfterChars {
+				send(ctx, stream, app.Delta{Err: ErrCut})
+				return
+			}
+			if !send(ctx, stream, app.Delta{Text: piece}) {
+				return
+			}
+			sent += len([]rune(piece))
+			if !wait(ctx, 12*time.Millisecond) {
+				return
+			}
+		}
+		if g.config.CutAfterChars > 0 && sent >= g.config.CutAfterChars {
+			send(ctx, stream, app.Delta{Err: ErrCut})
+		}
+	}()
+	return stream, nil
+}
+
+func wait(ctx context.Context, delay time.Duration) bool {
+	if delay <= 0 {
+		return ctx.Err() == nil
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func send(ctx context.Context, stream chan<- app.Delta, delta app.Delta) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case stream <- delta:
+		return true
+	}
+}
+
+func splitPieces(text string) []string {
+	runes := []rune(text)
+	pieces := make([]string, 0, len(runes))
+	for index := 0; index < len(runes); {
+		size := 1
+		if index+2 <= len(runes) && (index/2)%2 == 1 {
+			size = 2
+		}
+		end := index + size
+		if end > len(runes) {
+			end = len(runes)
+		}
+		pieces = append(pieces, string(runes[index:end]))
+		index = end
+	}
+	return pieces
+}
+
+func responseText(request app.GenerateRequest) string {
+	input := []rune(request.Input)
+	if len(input) > 40 {
+		input = input[:40]
+	}
+	name := request.Sage.Name
+	if name == "" {
+		name = "我"
+	}
+	return name + "答：「" + string(input) + "」。\n\n" +
+		"先说第一层：这件事不能急着要一个结论，先看清楚你怕的是什么，你要的又是什么。\n\n" +
+		"再说第二层：把问题拆成能验证的小块，一次只推进一步，走不通就回头。\n\n" +
+		"最后一层：想清楚就去做，在事上磨，答案会在做的过程里长出来。"
+}

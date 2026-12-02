@@ -1,0 +1,19 @@
+// Package conversation 定义会话上下文的应用用例与外部端口。
+package conversation
+
+import "errors"
+
+var (
+	// ErrSageOffline 表示智者不存在或已下架。
+	ErrSageOffline = errors.New("sage offline")
+	// ErrConversationNotFound 表示会话不存在，或不属于当前归属方。
+	ErrConversationNotFound = errors.New("conversation not found")
+	// ErrRoundInProgress 表示同一请求重复提交，或同一会话已有轮在生成。
+	ErrRoundInProgress = errors.New("round in progress")
+	// ErrInvalidInput 表示请求缺少必要字段，或输入归一后为空。
+	ErrInvalidInput = errors.New("invalid input")
+	// ErrUnsupportedTrigger 表示本轮还不支持的触发方式。
+	ErrUnsupportedTrigger = errors.New("unsupported trigger")
+	// ErrUnsupportedKind 表示本轮还不支持的会话类型。
+	ErrUnsupportedKind = errors.New("unsupported kind")
+)

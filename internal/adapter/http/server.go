@@ -9,6 +9,7 @@ import (
 	"time"
 
 	app "lunyu/internal/app/catalog"
+	conversationapp "lunyu/internal/app/conversation"
 )
 
 // DirectoryLister 是取目录用例在 HTTP 层的消费方接口。
@@ -21,11 +22,19 @@ type ReadyChecker interface {
 	Ping(ctx context.Context) error
 }
 
+// ConversationUseCases 是会话上下文在 HTTP 层的三个入口。
+type ConversationUseCases struct {
+	Open     *conversationapp.OpenConversation
+	Messages *conversationapp.ListMessages
+	Rounds   *conversationapp.StartRound
+}
+
 // Server 持有路由、用例与日志。
 type Server struct {
-	lister DirectoryLister
-	ready  ReadyChecker
-	logger *slog.Logger
+	lister        DirectoryLister
+	ready         ReadyChecker
+	conversations *ConversationUseCases
+	logger        *slog.Logger
 }
 
 // NewServer 装配目录接口。
@@ -33,10 +42,25 @@ func NewServer(lister DirectoryLister, ready ReadyChecker, logger *slog.Logger) 
 	return &Server{lister: lister, ready: ready, logger: logger}
 }
 
+// NewServerWithConversations 在目录接口之外装配会话接口。
+func NewServerWithConversations(
+	lister DirectoryLister,
+	ready ReadyChecker,
+	conversations ConversationUseCases,
+	logger *slog.Logger,
+) *Server {
+	return &Server{lister: lister, ready: ready, conversations: &conversations, logger: logger}
+}
+
 // Handler 返回带请求标识与访问日志的完整路由。
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/sages", s.listSages)
+	if s.conversations != nil {
+		mux.HandleFunc("POST /api/v1/conversations", s.openConversation)
+		mux.HandleFunc("GET /api/v1/conversations/{id}/messages", s.listMessages)
+		mux.HandleFunc("POST /api/v1/conversations/{id}/rounds", s.startRound)
+	}
 	mux.HandleFunc("GET /livez", s.liveness)
 	mux.HandleFunc("GET /readyz", s.readiness)
 	return s.withRequestID(s.withAccessLog(mux))
@@ -84,6 +108,18 @@ type statusRecorder struct {
 func (r *statusRecorder) WriteHeader(status int) {
 	r.status = status
 	r.ResponseWriter.WriteHeader(status)
+}
+
+// Flush 让事件流可以逐帧送达。
+func (r *statusRecorder) Flush() {
+	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+// Unwrap 让 http.ResponseController 穿过包装层拿到原始写入端。
+func (r *statusRecorder) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
 }
 
 func (s *Server) withAccessLog(next http.Handler) http.Handler {

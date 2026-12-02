@@ -13,9 +13,11 @@ import (
 	"time"
 
 	apihandler "lunyu/internal/adapter/http"
+	"lunyu/internal/adapter/llm/fake"
 	"lunyu/internal/adapter/memory"
 	"lunyu/internal/adapter/postgres"
 	app "lunyu/internal/app/catalog"
+	conversationapp "lunyu/internal/app/conversation"
 	"lunyu/internal/platform/clock"
 	"lunyu/internal/platform/config"
 	"lunyu/internal/platform/database"
@@ -58,9 +60,24 @@ func run() error {
 	}
 	useCase := app.NewListSages(postgres.NewSageRepository(pool), cache)
 
+	conversationRepository := postgres.NewConversationRepository(pool)
+	conversationSages := postgres.NewConversationSageDirectory(pool)
+	generator := fake.New(fake.Config{
+		FirstTokenDelay: cfg.LLM.FirstTokenDelay,
+		CutAfterChars:   cfg.LLM.CutAfterChars,
+		Empty:           cfg.LLM.Empty,
+	})
+	conversationUseCases := apihandler.ConversationUseCases{
+		Open:     conversationapp.NewOpenConversation(conversationRepository, conversationSages, clock.System{}),
+		Messages: conversationapp.NewListMessages(conversationRepository),
+		Rounds:   conversationapp.NewStartRound(conversationRepository, conversationSages, generator, clock.System{}),
+	}
+
 	server := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           apihandler.NewServer(useCase, pool, logger).Handler(),
+		Addr: cfg.HTTPAddr,
+		Handler: apihandler.NewServerWithConversations(
+			useCase, pool, conversationUseCases, logger,
+		).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

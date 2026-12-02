@@ -1,0 +1,70 @@
+package config_test
+
+import (
+	"testing"
+	"time"
+
+	"lunyu/internal/platform/config"
+)
+
+func setRequired(t *testing.T) {
+	t.Helper()
+	t.Setenv("LUNYU_HTTP_ADDR", "127.0.0.1:18080")
+	t.Setenv("LUNYU_DATABASE_URL", "postgres://example/db")
+}
+
+func TestLoadFakeModelDefaults(t *testing.T) {
+	setRequired(t)
+
+	cfg, err := config.Load()
+
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.LLM.Provider != "fake" {
+		t.Fatalf("provider = %q, want fake", cfg.LLM.Provider)
+	}
+	if cfg.LLM.FirstTokenDelay != 400*time.Millisecond {
+		t.Fatalf("first token delay = %s, want 400ms", cfg.LLM.FirstTokenDelay)
+	}
+	if cfg.LLM.CutAfterChars != 0 {
+		t.Fatalf("cut after chars = %d, want 0", cfg.LLM.CutAfterChars)
+	}
+	if cfg.LLM.Empty {
+		t.Fatal("empty = true, want false")
+	}
+}
+
+func TestLoadReadsFakeModelSwitches(t *testing.T) {
+	setRequired(t)
+	t.Setenv("LUNYU_FAKE_FIRST_TOKEN_DELAY", "50ms")
+	t.Setenv("LUNYU_FAKE_CUT_AFTER_CHARS", "40")
+	t.Setenv("LUNYU_FAKE_EMPTY", "true")
+
+	cfg, err := config.Load()
+
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.LLM.FirstTokenDelay != 50*time.Millisecond || cfg.LLM.CutAfterChars != 40 || !cfg.LLM.Empty {
+		t.Fatalf("unexpected fake switches: %+v", cfg.LLM)
+	}
+}
+
+func TestLoadRejectsUnknownModelProvider(t *testing.T) {
+	setRequired(t)
+	t.Setenv("LUNYU_LLM", "real")
+
+	if _, err := config.Load(); err == nil {
+		t.Fatal("want an error for an unsupported provider")
+	}
+}
+
+func TestLoadRejectsNegativeFakeDelay(t *testing.T) {
+	setRequired(t)
+	t.Setenv("LUNYU_FAKE_FIRST_TOKEN_DELAY", "-1s")
+
+	if _, err := config.Load(); err == nil {
+		t.Fatal("want an error for a negative delay")
+	}
+}

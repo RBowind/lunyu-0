@@ -1,0 +1,71 @@
+package conversation
+
+import (
+	"context"
+	"time"
+
+	"lunyu/internal/domain/conversation"
+)
+
+// Clock 返回业务时间的唯一来源。
+type Clock interface {
+	Now() time.Time
+}
+
+// SageProfile 是生成应答所需的最小智者档案。
+type SageProfile struct {
+	ID      int
+	Name    string
+	Title   string
+	Welcome string
+	Persona string
+}
+
+// SageDirectory 读取在线智者档案；不存在或已下架返回 ErrSageOffline。
+type SageDirectory interface {
+	OnlineSage(ctx context.Context, id int) (SageProfile, error)
+}
+
+// Delta 是生成器送出的一片正文；Err 非空表示上游中断。
+type Delta struct {
+	Text string
+	Err  error
+}
+
+// GenerateRequest 是一次生成所需的人格与输入。
+type GenerateRequest struct {
+	Sage    SageProfile
+	Input   string
+	History []conversation.Message
+}
+
+// Generator 是文本生成端口，流式返回正文分片。
+type Generator interface {
+	Generate(ctx context.Context, request GenerateRequest) (<-chan Delta, error)
+}
+
+// Repository 保存会话、轮次与消息。
+type Repository interface {
+	FindLatestSingle(ctx context.Context, owner conversation.Owner, sageID int) (conversation.Conversation, bool, error)
+	CreateConversation(ctx context.Context, item conversation.Conversation) error
+	GetConversation(ctx context.Context, id string) (conversation.Conversation, bool, error)
+
+	FindRoundByRequestID(ctx context.Context, conversationID, requestID string) (conversation.Round, bool, error)
+	HasGeneratingRound(ctx context.Context, conversationID string) (bool, error)
+	CreateRound(ctx context.Context, round conversation.Round, userMessage, reply conversation.Message) (conversation.Round, conversation.Message, conversation.Message, error)
+	MarkMessageSpeaking(ctx context.Context, messageID string, at time.Time) error
+	AppendMessageText(ctx context.Context, messageID, text string) error
+	FinalizeMessage(ctx context.Context, messageID string, status conversation.MessageStatus) error
+	SettleRound(ctx context.Context, roundID string, status conversation.RoundStatus, chargedCount int, at time.Time) error
+	PauseRound(ctx context.Context, roundID string, at time.Time) error
+	ListMessages(ctx context.Context, conversationID string, before *int, limit int) ([]conversation.Message, error)
+}
+
+// EventSink 接收一轮里要送往客户端的事件；方法返回错误表示客户端已经断开。
+type EventSink interface {
+	Ack(roundID string, seq int, userMessageID string) error
+	Delta(messageID, text string) error
+	SeatDone(messageID string, status conversation.MessageStatus, firstTextAt *time.Time) error
+	RoundSettled(roundID string, status conversation.RoundStatus, chargedCount int) error
+	Failure(code, message string) error
+}

@@ -1,0 +1,68 @@
+import type { ConversationSummary, MessagePage } from '../domain/message';
+import type { StreamEvent } from '../domain/streamEvent';
+
+export const conversationQueryKey = (sageId: number) => ['conversation', 'single', sageId] as const;
+
+export const messagesQueryKey = (conversationId: string) =>
+  ['conversation', conversationId, 'messages'] as const;
+
+export type StartRoundArguments = {
+  readonly conversationId: string;
+  readonly requestId: string;
+  readonly input: string;
+  readonly signal: AbortSignal;
+};
+
+export type ConversationPort = {
+  openSingle(sageId: number, signal: AbortSignal): Promise<ConversationSummary>;
+  listMessages(conversationId: string, signal: AbortSignal): Promise<MessagePage>;
+  startRound(arguments_: StartRoundArguments): AsyncIterable<StreamEvent>;
+};
+
+export type ConversationErrorCode =
+  | 'sage-offline'
+  | 'not-found'
+  | 'round-in-progress'
+  | 'invalid-input'
+  | 'unauthenticated'
+  | 'unavailable'
+  | 'invalid-response'
+  | 'aborted';
+
+export class ConversationError extends Error {
+  readonly code: ConversationErrorCode;
+  readonly retryable: boolean;
+
+  constructor(code: ConversationErrorCode, message: string) {
+    super(message);
+    this.name = 'ConversationError';
+    this.code = code;
+    this.retryable =
+      code === 'unavailable' || code === 'round-in-progress' || code === 'invalid-response';
+  }
+}
+
+export function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === 'AbortError') ||
+    (error instanceof Error && error.name === 'AbortError')
+  );
+}
+
+export async function loadConversation(
+  port: ConversationPort,
+  sageId: number,
+  signal: AbortSignal,
+): Promise<ConversationSummary> {
+  return port.openSingle(sageId, signal);
+}
+
+export async function loadMessages(
+  port: ConversationPort,
+  conversationId: string,
+  signal: AbortSignal,
+): Promise<MessagePage> {
+  const page = await port.listMessages(conversationId, signal);
+  const sorted = [...page.items].sort((left, right) => left.seq - right.seq);
+  return { ...page, items: sorted };
+}
