@@ -101,6 +101,71 @@ function createFakePort(options: FakeOptions): { port: ConversationPort; rounds:
   return { port, rounds: () => rounds };
 }
 
+// 受控端口：测试自己按事件推进，用来核对每位座位在每一刻的标签。
+function createControlledPort(options: {
+  readonly conversationId: string;
+  readonly messages: () => MessagePage;
+}): {
+  readonly port: ConversationPort;
+  readonly push: (event: StreamEvent) => void;
+  readonly close: () => void;
+} {
+  const buffered: StreamEvent[] = [];
+  let closed = false;
+  let notify: (() => void) | null = null;
+
+  const wake = (): void => {
+    const resume = notify;
+    notify = null;
+    resume?.();
+  };
+
+  const port: ConversationPort = {
+    openSingle() {
+      throw new Error('不该走私聊');
+    },
+    openGroup() {
+      return Promise.resolve({
+        conversationId: options.conversationId,
+        kind: 'group',
+        seats: null,
+        created: true,
+      });
+    },
+    listMessages() {
+      return Promise.resolve(options.messages());
+    },
+    async *startRound(): AsyncIterable<StreamEvent> {
+      for (;;) {
+        const next = buffered.shift();
+        if (next !== undefined) {
+          yield next;
+          continue;
+        }
+        if (closed) return;
+        await new Promise<void>((resolve) => {
+          notify = resolve;
+        });
+      }
+    },
+    continueRound() {
+      throw new Error('不该续写');
+    },
+  };
+
+  return {
+    port,
+    push(event) {
+      buffered.push(event);
+      wake();
+    },
+    close() {
+      closed = true;
+      wake();
+    },
+  };
+}
+
 function renderGroup(options: FakeOptions) {
   const fake = createFakePort(options);
   const appOptions = {
@@ -225,6 +290,101 @@ describe('群聊页', () => {
     expect(document.querySelector('.ly-roster__count')?.textContent).toBe('阵容 3 位');
     expect(rounds()).toBe(1);
   });
+
+  it('轮到谁只有谁正在说，其余座位思考中，说完自动接替下一位', async () => {
+    const ids = [3, 4, 1];
+    const answers = ['孔子说', '老子说', '苏格拉底说'];
+    let answered = false;
+    let balanceFish = 10_000;
+    let reads = 0;
+    const mePort: MePort = {
+      read() {
+        reads += 1;
+        return Promise.resolve({
+          authed: true,
+          balanceFish,
+          guestRemaining: null,
+          profileCompleted: true,
+        });
+      },
+      saveProfile() {
+        return Promise.reject(new Error('不该写资料'));
+      },
+    };
+    const controlled = createControlledPort({
+      conversationId: 'group-step',
+      messages: () =>
+        answered
+          ? page([
+              { id: 'user-1', seq: 1, role: 'user', sageId: null, content: topic, status: 'done' },
+              ...ids.map((sageId, index) => ({
+                id: `m${String(index + 1)}`,
+                seq: index + 2,
+                role: 'sage' as const,
+                sageId,
+                content: answers[index] ?? '',
+                status: 'done' as const,
+              })),
+            ])
+          : emptyPage(),
+    });
+    renderApp(['/group/new'], { conversationPort: controlled.port, mePort });
+
+    await submitTopic();
+    expect(await screen.findByText('正在按话题匹配阵容')).toBeVisible();
+    await waitFor(() => expect(reads).toBe(1));
+
+    const emit = async (...events: StreamEvent[]): Promise<void> => {
+      await act(async () => {
+        for (const event of events) controlled.push(event);
+        await delay(0);
+      });
+    };
+
+    await emit(seatsEvent(ids));
+    await waitFor(() => expect(document.querySelectorAll('.ly-turn')).toHaveLength(3));
+    // 开轮后还没轮到任何一位：三位都想着一句话。
+    expect(screen.getAllByText('思考中')).toHaveLength(3);
+    expect(screen.queryByText('正在说')).toBeNull();
+
+    await emit(seatStart(1, 3));
+    expect(screen.getAllByText('正在说')).toHaveLength(1);
+    expect(screen.getByText('正在说').closest('.ly-turn')).toHaveTextContent('孔子');
+    expect(screen.getAllByText('思考中')).toHaveLength(2);
+
+    await emit(seatDelta(1, answers[0] ?? ''));
+    expect(screen.getByText('孔子说')).toBeVisible();
+
+    await emit(seatDone(1));
+    expect(screen.queryByText('正在说')).toBeNull();
+
+    await emit(seatStart(2, 4));
+    expect(screen.getAllByText('正在说')).toHaveLength(1);
+    expect(screen.getByText('正在说').closest('.ly-turn')).toHaveTextContent('老子');
+    expect(screen.getAllByText('思考中')).toHaveLength(1);
+
+    balanceFish = 10_000 - 40 * ids.length;
+    answered = true;
+    await emit(
+      seatDelta(2, answers[1] ?? ''),
+      seatDone(2),
+      seatStart(3, 1),
+      seatDelta(3, answers[2] ?? ''),
+      seatDone(3),
+      settledEvent(),
+    );
+    await act(async () => {
+      controlled.close();
+      await delay(200);
+    });
+
+    expect(await screen.findByText('苏格拉底说')).toBeVisible();
+    expect(screen.queryByText('正在说')).toBeNull();
+    expect(screen.queryByText('思考中')).toBeNull();
+    // 轮末余额只刷一次：三位各扣 40，界面一次到位。
+    expect(reads).toBe(2);
+    expect(document.querySelector('.ly-balance')?.textContent).toBe('9,880鱼元');
+  }, 20_000);
 
   it('匹配不到时显示失败说明与重试，不落库该轮且可重新提交', async () => {
     const { rounds } = renderGroup({

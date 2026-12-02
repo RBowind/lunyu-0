@@ -57,12 +57,21 @@ type Delta struct {
 	Err  error
 }
 
+// SeatSpeech 是本轮里已经说完的一席。
+type SeatSpeech struct {
+	Seat     int
+	SageName string
+	Text     string
+}
+
 // GenerateRequest 是一次生成所需的人格与输入。
 // Written 是续写前已经保存的正文，生成方从这段正文之后接着写。
+// Earlier 是本轮前面各席已落定的正文，按座位顺序排列，群聊顺序生成时逐席累加。
 type GenerateRequest struct {
 	Sage    SageProfile
 	Input   string
 	Written string
+	Earlier []SeatSpeech
 	History []conversation.Message
 }
 

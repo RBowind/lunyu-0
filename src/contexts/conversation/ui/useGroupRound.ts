@@ -112,7 +112,7 @@ export function useGroupRound({
                     ...current,
                     turns: current.turns.map((turn) =>
                       turn.seat === event.seat
-                        ? { ...turn, messageId: event.messageId, status: 'thinking' }
+                        ? { ...turn, messageId: event.messageId, status: 'speaking' }
                         : turn,
                     ),
                   },

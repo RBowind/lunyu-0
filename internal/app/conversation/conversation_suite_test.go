@@ -247,18 +247,24 @@ func (f *fakeSages) OnlineSages(_ context.Context) ([]app.SageProfile, error) {
 }
 
 type fakeGenerator struct {
-	chunks   []app.Delta
+	chunks []app.Delta
+	// texts 按调用次序给每次生成不同的正文，用来分辨是第几席写的。
+	texts    []string
 	err      error
 	requests []app.GenerateRequest
 }
 
 func (f *fakeGenerator) Generate(_ context.Context, request app.GenerateRequest) (<-chan app.Delta, error) {
+	chunks := f.chunks
+	if call := len(f.requests); call < len(f.texts) {
+		chunks = []app.Delta{{Text: f.texts[call]}}
+	}
 	f.requests = append(f.requests, request)
 	if f.err != nil {
 		return nil, f.err
 	}
-	stream := make(chan app.Delta, len(f.chunks))
-	for _, chunk := range f.chunks {
+	stream := make(chan app.Delta, len(chunks))
+	for _, chunk := range chunks {
 		stream <- chunk
 	}
 	close(stream)

@@ -1156,27 +1156,52 @@ var _ = Describe("群聊接口", func() {
 			Expect(seat["sageId"]).NotTo(BeNil())
 		}
 
+		names := map[int]string{}
+		for _, profile := range online {
+			names[profile.ID] = profile.Name
+		}
+
 		starts := 0
-		var currentMessage string
+		var open string
+		var seatMessages []string
+		texts := map[string]*strings.Builder{}
 		deltasByMessage := map[string]int{}
 		doneByMessage := map[string]string{}
 		for _, event := range events {
 			switch event.Name {
 			case "seat_start":
+				// 同一时刻只有一处正在说：上一位没定稿就不会有下一位开口。
+				Expect(open).To(BeEmpty(), "上一位还没说完就开了下一位")
 				starts++
-				currentMessage = event.Data["messageId"].(string)
+				open = event.Data["messageId"].(string)
+				seatMessages = append(seatMessages, open)
+				texts[open] = &strings.Builder{}
 				Expect(event.Data["seat"]).To(BeNumerically("==", starts))
 			case "delta":
-				deltasByMessage[currentMessage]++
+				Expect(event.Data["messageId"]).To(Equal(open))
+				messageID := event.Data["messageId"].(string)
+				deltasByMessage[messageID]++
+				texts[messageID].WriteString(event.Data["text"].(string))
 			case "seat_done":
-				doneByMessage[event.Data["messageId"].(string)] = event.Data["status"].(string)
+				Expect(event.Data["messageId"]).To(Equal(open))
+				messageID := event.Data["messageId"].(string)
+				doneByMessage[messageID] = event.Data["status"].(string)
+				open = ""
 			}
 		}
+		Expect(open).To(BeEmpty())
 		Expect(starts).To(Equal(len(rawSeats)))
 		Expect(deltasByMessage).To(HaveLen(len(rawSeats)))
 		for messageID, count := range deltasByMessage {
 			Expect(count).To(BeNumerically(">", 0))
 			Expect(doneByMessage[messageID]).To(Equal("done"))
+		}
+		// 后一席的正文里带着前一席的话，说明前序正文确实进了提示词。
+		for index := 1; index < len(seatMessages); index++ {
+			previousSageID := int(rawSeats[index-1].(map[string]any)["sageId"].(float64))
+			current := texts[seatMessages[index]].String()
+			Expect(current).To(ContainSubstring("前面说到："))
+			Expect(current).To(ContainSubstring(names[previousSageID]))
 		}
 
 		last := events[len(events)-1]
