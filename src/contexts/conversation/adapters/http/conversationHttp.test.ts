@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest';
+import type { StreamEvent } from '../../domain/streamEvent';
+import { createHttpConversationPort } from './conversationHttp';
+
+type FetchCall = { readonly url: string; readonly init: RequestInit | undefined };
+
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function sseResponse(frames: readonly string[]): Response {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const frame of frames) controller.enqueue(encoder.encode(frame));
+      controller.close();
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream' },
+  });
+}
+
+function makePort(handler: (call: FetchCall) => Response) {
+  const calls: FetchCall[] = [];
+  const fetchImpl: typeof fetch = (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const call = { url, init };
+    calls.push(call);
+    return Promise.resolve(handler(call));
+  };
+  const port = createHttpConversationPort({
+    baseUrl: 'http://api.test',
+    accountRef: 'acc-1',
+    fetchImpl,
+  });
+  return { port, calls };
+}
+
+const signal = new AbortController().signal;
+
+describe('会话 HTTP 适配器', () => {
+  it('建会话按契约发请求并解析结果', async () => {
+    const { port, calls } = makePort(() =>
+      jsonResponse({ conversationId: 'c1', kind: 'single', seats: null, created: true }),
+    );
+
+    const result = await port.openSingle(3, signal);
+
+    expect(result).toEqual({ conversationId: 'c1', kind: 'single', seats: null, created: true });
+    expect(calls[0]?.url).toBe('http://api.test/api/v1/conversations');
+    expect(calls[0]?.init?.method).toBe('POST');
+    const headers = new Headers(calls[0]?.init?.headers);
+    expect(headers.get('Authorization')).toBe('Bearer dev:acc-1');
+    expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({ kind: 'single', sageId: 3 });
+  });
+
+  it('智者下架时映射为 sage-offline', async () => {
+    const { port } = makePort(() => jsonResponse({ code: 'SAGE_OFFLINE' }, 404));
+
+    await expect(port.openSingle(99, signal)).rejects.toMatchObject({ code: 'sage-offline' });
+  });
+
+  it('历史分页解析消息字段', async () => {
+    const { port } = makePort(() =>
+      jsonResponse({
+        items: [
+          {
+            id: 'm1',
+            seq: 1,
+            role: 'user',
+            sageId: null,
+            content: '问题',
+            status: 'done',
+          },
+        ],
+        nextBefore: 1,
+        hasMore: false,
+      }),
+    );
+
+    const page = await port.listMessages('c1', signal);
+
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({ id: 'm1', role: 'user', content: '问题' });
+    expect(page.nextBefore).toBe(1);
+    expect(page.hasMore).toBe(false);
+  });
+
+  it('开轮按事件流解析 ack、delta、seat_done 与 round_settled', async () => {
+    const { port, calls } = makePort(() =>
+      sseResponse([
+        'event: ack\ndata: {"roundId":"r1","seq":1,"userMessageId":"u1"}\n\n',
+        'event: delta\ndata: {"messageId":"m2","text":"你"}\n\n',
+        'event: delta\ndata: {"messageId":"m2","text":"好"}\n\n',
+        'event: seat_done\ndata: {"messageId":"m2","status":"done","firstTextAt":"2026-12-02T10:00:00Z"}\n\n',
+        'event: round_settled\ndata: {"roundId":"r1","status":"settled","chargedCount":0}\n\n',
+      ]),
+    );
+
+    const events: StreamEvent[] = [];
+    for await (const event of port.startRound({
+      conversationId: 'c1',
+      requestId: 'req-1',
+      input: '问一句',
+      signal,
+    })) {
+      events.push(event);
+    }
+
+    expect(events.map((event) => event.type)).toEqual([
+      'ack',
+      'delta',
+      'delta',
+      'seat_done',
+      'round_settled',
+    ]);
+    const body = JSON.parse(calls[0]?.init?.body as string) as Record<string, unknown>;
+    expect(body).toEqual({ requestId: 'req-1', input: '问一句', trigger: 'question' });
+  });
+
+  it('开轮被拒时抛出 ROUND_IN_PROGRESS', async () => {
+    const { port } = makePort(() => jsonResponse({ code: 'ROUND_IN_PROGRESS' }, 409));
+
+    const collect = async () => {
+      for await (const event of port.startRound({
+        conversationId: 'c1',
+        requestId: 'req-1',
+        input: '问一句',
+        signal,
+      })) {
+        void event;
+      }
+    };
+
+    await expect(collect()).rejects.toMatchObject({ code: 'round-in-progress' });
+  });
+});

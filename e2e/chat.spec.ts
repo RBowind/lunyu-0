@@ -1,0 +1,101 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+const testDir = path.dirname(fileURLToPath(import.meta.url));
+const artifactsDir = path.join(testDir, 'artifacts');
+
+async function firstTextVisible(page: Page) {
+  await page.waitForFunction(
+    () => {
+      const body = document.querySelector('.ly-turn.is-speaking .ly-turn__body');
+      return body !== null && (body.textContent ?? '').length > 0;
+    },
+    undefined,
+    { polling: 20, timeout: 10_000 },
+  );
+}
+
+async function pause(page: Page, milliseconds: number) {
+  await page.evaluate(async (wait) => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, wait);
+    });
+  }, milliseconds);
+}
+
+async function lastReplyText(page: Page): Promise<string> {
+  return (await page.locator('.ly-turn__body').last().textContent()) ?? '';
+}
+
+test('私聊一轮逐字增长、可停止，首字 p95 不超过 2.5 秒', async ({ page }) => {
+  test.setTimeout(180_000);
+
+  await page.goto('/');
+  await page.locator('.ly-sage').first().click();
+  await expect(page).toHaveURL(/\/sages\/60$/);
+  const input = page.getByRole('textbox', { name: '发送' });
+  await expect(input).toBeVisible();
+  await expect(page.locator('.ly-cover')).toBeVisible();
+
+  const latencies: number[] = [];
+  for (let run = 1; run <= 3; run += 1) {
+    await input.fill(`第 ${String(run)} 问：一个人怎样才算把一件事想清楚？`);
+    const startedAt = await page.evaluate(() => performance.now());
+    await page.getByRole('button', { name: '发送' }).click();
+    await firstTextVisible(page);
+    const elapsed = await page.evaluate((start) => performance.now() - start, startedAt);
+    latencies.push(elapsed);
+    await expect(page.getByRole('button', { name: '发送' })).toBeVisible({ timeout: 30_000 });
+    console.log(`第 ${String(run)} 轮首字：${elapsed.toFixed(0)} ms`);
+  }
+
+  await input.fill('再讲一层，为什么先要看清楚问题？');
+  await page.getByRole('button', { name: '发送' }).click();
+  await firstTextVisible(page);
+  const lengths: number[] = [];
+  for (let index = 0; index < 8; index += 1) {
+    lengths.push(
+      await page.evaluate(() => {
+        const body = document.querySelector('.ly-turn.is-speaking .ly-turn__body');
+        return (body?.textContent ?? '').length;
+      }),
+    );
+    await pause(page, 120);
+  }
+  const distinctLengths = new Set(lengths.filter((length) => length > 0));
+  console.log(`逐字增长采样：${lengths.join(', ')}`);
+  expect(distinctLengths.size).toBeGreaterThanOrEqual(3);
+  await expect(page.getByRole('button', { name: '发送' })).toBeVisible({ timeout: 30_000 });
+
+  await input.fill('这段讲到一半我就停。');
+  await page.getByRole('button', { name: '发送' }).click();
+  await expect(page.getByRole('button', { name: '停止' })).toBeVisible();
+  await firstTextVisible(page);
+  await page.getByRole('button', { name: '停止' }).click();
+  await expect(page.getByRole('button', { name: '发送' })).toBeVisible({ timeout: 10_000 });
+
+  const afterStop = await lastReplyText(page);
+  await pause(page, 500);
+  expect(await lastReplyText(page)).toBe(afterStop);
+  expect(afterStop.length).toBeGreaterThan(0);
+  expect(afterStop).not.toContain('最后一层');
+
+  const sorted = [...latencies].sort((left, right) => left - right);
+  const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1] ?? Number.POSITIVE_INFINITY;
+  const summary = {
+    method:
+      'Playwright Chromium 390×844，真实 lunyu-api 与假模型（LUNYU_FAKE_FIRST_TOKEN_DELAY=400ms）；从按下发送到首个正文分片渲染计时',
+    runsMs: latencies.map((value) => Math.round(value)),
+    p95Ms: Math.round(p95),
+    thresholdMs: 2500,
+  };
+  await mkdir(artifactsDir, { recursive: true });
+  await writeFile(path.join(artifactsDir, 'chat-latency.json'), JSON.stringify(summary, null, 2));
+  await page.screenshot({ path: path.join(artifactsDir, 'chat-stream.png') });
+  console.log('首字延迟测量：' + JSON.stringify(summary));
+
+  expect(p95).toBeLessThanOrEqual(2500);
+});

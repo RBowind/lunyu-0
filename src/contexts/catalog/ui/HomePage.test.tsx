@@ -27,13 +27,24 @@ describe('首页主态', () => {
     expect(screen.getAllByRole('link')).toHaveLength(12);
   });
 
-  it('进占位私聊再回首页，目录请求只有一次', async () => {
+  it('进私聊再回首页，目录请求只有一次', async () => {
     let requests = 0;
     server.use(
       http.get('*/api/v1/sages', () => {
         requests += 1;
         return HttpResponse.json(payload);
       }),
+      http.post('*/api/v1/conversations', () =>
+        HttpResponse.json({
+          conversationId: 'conv-1',
+          kind: 'single',
+          seats: null,
+          created: true,
+        }),
+      ),
+      http.get('*/api/v1/conversations/conv-1/messages', () =>
+        HttpResponse.json({ items: [], nextBefore: null, hasMore: false }),
+      ),
     );
     const user = userEvent.setup();
 
@@ -43,9 +54,9 @@ describe('首页主态', () => {
     expect(requests).toBe(1);
 
     await user.click(firstSage);
-    expect(await screen.findByRole('heading', { level: 1, name: '私聊' })).toBeVisible();
+    expect(await screen.findByText('觉者 · 思想家')).toBeVisible();
 
-    await user.click(screen.getByRole('link', { name: '回首页' }));
+    await user.click(await screen.findByRole('link', { name: '返回' }));
     expect(await screen.findByRole('link', { name: /悉达多-乔达摩/ })).toBeVisible();
     expect(requests).toBe(1);
   });

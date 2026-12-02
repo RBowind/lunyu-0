@@ -23,10 +23,10 @@ test('首页主态用真实目录渲染，进私聊再回首页只请求一次�
 
   await page.locator('.ly-sage').first().click();
   await expect(page).toHaveURL(/\/sages\/60$/);
-  await expect(page.getByRole('heading', { level: 1, name: '私聊' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: '发送' })).toBeVisible();
   expect(directoryRequests).toHaveLength(1);
 
-  await page.getByRole('link', { name: '回首页' }).click();
+  await page.getByRole('link', { name: '返回' }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator('.ly-sage')).toHaveCount(12);
   expect(directoryRequests).toHaveLength(1);
