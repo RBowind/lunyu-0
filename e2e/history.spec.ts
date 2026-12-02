@@ -7,7 +7,9 @@ const conversationURL = /\/api\/v1\/conversations$/;
 async function openFirstSage(page: Page): Promise<Response> {
   await page.goto('/');
   const opened = page.waitForResponse(
-    (response) => conversationURL.test(new URL(response.url()).pathname) && response.request().method() === 'POST',
+    (response) =>
+      conversationURL.test(new URL(response.url()).pathname) &&
+      response.request().method() === 'POST',
   );
   await page.locator('.ly-sage').first().click();
   await expect(page).toHaveURL(/\/sages\/60$/);
@@ -23,7 +25,7 @@ test('再次进入同一智者取最近活跃会话并加载历史', async ({ pa
   expect(firstBody.conversationId).toBeTruthy();
 
   const question = `回来找你的第 ${String(Date.now())} 句`;
-  const input = page.getByRole('textbox', { name: '发送' });
+  const input = page.getByRole('textbox', { name: /还剩 \d+ 次，问点要紧的/ });
   await expect(input).toBeVisible();
   await input.fill(question);
   await page.getByRole('button', { name: '发送' }).click();
@@ -33,10 +35,15 @@ test('再次进入同一智者取最近活跃会话并加载历史', async ({ pa
   expect((reply ?? '').length).toBeGreaterThan(0);
 
   const reopened = page.waitForResponse(
-    (response) => conversationURL.test(new URL(response.url()).pathname) && response.request().method() === 'POST',
+    (response) =>
+      conversationURL.test(new URL(response.url()).pathname) &&
+      response.request().method() === 'POST',
   );
   await page.reload();
-  const reopenedBody = (await (await reopened).json()) as { conversationId: string; created: boolean };
+  const reopenedBody = (await (await reopened).json()) as {
+    conversationId: string;
+    created: boolean;
+  };
 
   expect(reopenedBody.created).toBe(false);
   expect(reopenedBody.conversationId).toBe(firstBody.conversationId);

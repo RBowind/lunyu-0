@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import logoUrl from '../../../../design/source/assets/lunyu-logo.png';
-import { BalanceBadge, useSignIn, useViewer } from '../../account/ui';
+import { BalanceBadge, GuestBar, useViewer } from '../../account/ui';
 import { isQuotaInsufficient } from '../../account/domain/viewer';
 import { AppBar } from '../../../ui';
 import { pickSagesByIds } from '../domain/directory';
@@ -9,6 +9,7 @@ import { RoundTableCard } from './RoundTableCard';
 import { ROUNDTABLE_SEAT_IDS } from './roundtableSeats';
 import { SageWall } from './SageWall';
 import { useSageDirectory } from './useSageDirectory';
+import { lastConversationPath, readLastConversation } from '../../conversation/ui/lastConversation';
 import { TopUpDrawer } from '../../wallet/ui';
 
 const WALL_FIRST_SCREEN = 12;
@@ -54,7 +55,6 @@ function WallNotice({
 export function HomePage() {
   const navigate = useNavigate();
   const viewer = useViewer();
-  const signIn = useSignIn();
   const directory = useSageDirectory();
   const [expanded, setExpanded] = useState(false);
   const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
@@ -77,6 +77,8 @@ export function HomePage() {
   const guest = viewer !== null && !viewer.authed ? viewer : null;
   const hasDirectory = data !== undefined && sages.length > 0;
   const stale = directory.isError && sages.length > 0;
+  // 没进过聊天就没有上次的会话，这个出口不出现。
+  const lastConversation = readLastConversation();
   const visibleSages = expanded ? sages : sages.slice(0, WALL_FIRST_SCREEN);
 
   const reload = () => {
@@ -125,19 +127,7 @@ export function HomePage() {
           </button>
 
           {guest === null ? null : (
-            <div className="ly-guestbar">
-              <span className="ly-guestbar__text">还可免费体验 {guest.guestRemaining} 次</span>
-              {/* 登录静默完成，成功后原地刷新账户状态，不跳页。 */}
-              <button
-                className="ly-link"
-                type="button"
-                onClick={() => {
-                  void signIn();
-                }}
-              >
-                登录
-              </button>
-            </div>
+            <GuestBar text={`还可免费体验 ${String(guest.guestRemaining)} 次`} />
           )}
 
           <RoundTableCard
@@ -175,10 +165,17 @@ export function HomePage() {
                         <button className="ly-btn ly-btn--ghost" type="button" onClick={reload}>
                           重试
                         </button>
-                        {/* 进入上次会话属于会话上下文议题，本轮只渲染出口。 */}
-                        <button className="ly-btn ly-btn--quiet" type="button">
-                          先聊上次的
-                        </button>
+                        {lastConversation === null ? null : (
+                          <button
+                            className="ly-btn ly-btn--quiet"
+                            type="button"
+                            onClick={() => {
+                              void navigate(lastConversationPath(lastConversation));
+                            }}
+                          >
+                            先聊上次的
+                          </button>
+                        )}
                       </>
                     }
                   />

@@ -68,11 +68,13 @@ export function useGroupRound({
   seats,
   onSettled,
   onQuotaExhausted,
+  onGuestExhausted,
 }: {
   conversationId: string | undefined;
   seats: readonly SeatAssignment[] | null;
   onSettled: () => Promise<unknown>;
   onQuotaExhausted?: () => void;
+  onGuestExhausted?: () => void;
 }) {
   const port = useConversationPort();
   const [state, setState] = useState<GroupRoundState>(idleState);
@@ -177,6 +179,7 @@ export function useGroupRound({
       let failure: GroupRoundFailure | null = null;
       let halted = false;
       let quotaBlocked = false;
+      let guestExhausted = false;
       let settled = false;
       let aborted = false;
       let roundId: string | null = null;
@@ -216,6 +219,8 @@ export function useGroupRound({
       } catch (error) {
         if (error instanceof ConversationError && error.code === 'quota-insufficient') {
           quotaBlocked = true;
+        } else if (error instanceof ConversationError && error.code === 'guest-exhausted') {
+          guestExhausted = true;
         } else if (isAbortError(error)) {
           aborted = true;
         } else {
@@ -243,6 +248,15 @@ export function useGroupRound({
         }
       }
 
+      // 游客次数用尽：服务端没建轮，弹单键窗，不往对话流里写错误。
+      if (guestExhausted) {
+        controllerRef.current = null;
+        sendingRef.current = false;
+        setState(idleState);
+        onGuestExhausted?.();
+        return;
+      }
+
       // 断开事件流后服务端需要一点时间落定，稍等再取一次历史。
       await delay(120);
       await onSettled();
@@ -257,7 +271,7 @@ export function useGroupRound({
       // 余额不足：该位中断或服务端没建轮，只提示补额。
       if (halted || quotaBlocked) onQuotaExhausted?.();
     },
-    [apply, conversationId, onQuotaExhausted, onSettled, port, seats],
+    [apply, conversationId, onGuestExhausted, onQuotaExhausted, onSettled, port, seats],
   );
 
   const runContinue = useCallback(
@@ -286,9 +300,7 @@ export function useGroupRound({
           roundId,
           action,
           signal: controller.signal,
-          ...(action === 'retry' && targetMessageId !== null
-            ? { messageId: targetMessageId }
-            : {}),
+          ...(action === 'retry' && targetMessageId !== null ? { messageId: targetMessageId } : {}),
         })) {
           if (event.type === 'seat_start' || event.type === 'delta') {
             lastMessageId = event.messageId;

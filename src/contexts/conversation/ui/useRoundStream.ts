@@ -138,6 +138,23 @@ export function useRoundStream({
         }
       }
 
+      // ack 之后一个座位事件都没来就断了：轮已经建好，服务端停在暂停态。
+      // 这时不能当成没发生过——失败位与轮标识留着，界面才能给重试或结束的出口。
+      if (roundId !== null && messageId === null && !halted && !guestExhausted && !quotaBlocked) {
+        cut = true;
+        finalStatus = 'cut';
+        setState((current) =>
+          current.status === 'streaming'
+            ? {
+                ...current,
+                // 使用者自己按的停止不算断流，不给他看「没接住」。
+                failure: current.failure ?? (controller.signal.aborted ? null : CUT_FAILURE),
+                replyStatus: 'cut',
+              }
+            : current,
+        );
+      }
+
       // 次数用尽时服务端没有建轮，本轮直接结束，不往对话流里写错误。
       if (guestExhausted) {
         controllerRef.current = null;
@@ -170,7 +187,8 @@ export function useRoundStream({
       }
 
       // 断流后停在原处，等使用者选「重试」或「就这样吧」，不自动重连。
-      if (cut && roundId !== null && messageId !== null) {
+      // 只要轮已经建好就留在暂停态：没有正文时由界面只给结束出口。
+      if (cut && roundId !== null) {
         setState((current) =>
           current.status === 'streaming'
             ? {

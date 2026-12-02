@@ -179,6 +179,20 @@
     color: color-mix(in srgb, var(--color-accent) 85%, var(--color-ink));
   }
 
+  /* 认领失败的提示条：贴视口底部，不挡住输入位，也不挤占页面布局。 */
+  .ly-claimbar {
+    position: fixed;
+    left: 50%;
+    bottom: calc(var(--space-8) + var(--safe-bottom));
+    transform: translateX(-50%);
+    z-index: var(--z-toast);
+    width: max-content;
+    max-width: calc(100% - var(--space-8));
+    margin: 0;
+    background: var(--color-surface);
+    box-shadow: var(--shadow-toast);
+  }
+
   /* 登录是文字按钮，宽度只有 26px；补到 44×44 触控下限并居中。 */
   .ly-link {
     min-width: var(--touch-min);

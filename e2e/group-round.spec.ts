@@ -119,7 +119,7 @@ test('轮结清后追问沿用原阵容，点名只让被点者答一条', async
   await expect(page.locator('.ly-turn')).toHaveCount(seats);
 
   // 追问：阵容不变，全部座位重新应答，按轮末条数扣费。
-  await page.getByRole('textbox', { name: '发送' }).fill('那要怎样才算想清楚？');
+  await page.getByRole('textbox', { name: '说点什么' }).fill('那要怎样才算想清楚？');
   await page.getByRole('button', { name: '发送' }).click();
   await watchSeatLabels(page);
   await expect(page.locator('.ly-turn')).toHaveCount(seats * 2);
@@ -137,10 +137,9 @@ test('轮结清后追问沿用原阵容，点名只让被点者答一条', async
   await expect(sheet).toBeHidden();
   await expect(page.locator('.ly-chip')).toContainText(`@${picked}`);
 
-  await page.getByRole('textbox', { name: '发送' }).fill('换你来答这一问。');
+  await page.getByRole('textbox', { name: '说点什么' }).fill('换你来答这一问。');
   await page.getByRole('button', { name: '发送' }).click();
   await watchSeatLabels(page);
   await expect(page.locator('.ly-turn')).toHaveCount(seats * 2 + 1);
   expect(fishOf(await page.locator('.ly-balance').textContent())).toBe(afterFollowup - 40);
 });
-

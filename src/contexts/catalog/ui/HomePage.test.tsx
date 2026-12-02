@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDirectoryPayload } from '../../../test/fixtures/catalog';
 import { createPendingMePort, createStaticMePort } from '../../../test/mePort';
 import { renderApp } from '../../../test/renderApp';
@@ -28,6 +28,11 @@ const GUEST_VIEWER: Viewer = {
 function useDirectory(handler: () => Response | Promise<Response>) {
   server.use(http.get('*/api/v1/sages', handler));
 }
+
+beforeEach(() => {
+  // 上次会话记在 localStorage：每条用例从干净状态开始，避免互相带记录。
+  window.localStorage.clear();
+});
 
 describe('首页主态', () => {
   it('用目录结果渲染主张、首屏 12 位、圆桌阵容与余额', async () => {
@@ -218,7 +223,8 @@ describe('首页错误态', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('智者名单没取到');
     expect(screen.getByText('网络断了。上一次看到的一批还在，点重试再取一次。')).toBeVisible();
-    expect(screen.getByRole('button', { name: '先聊上次的' })).toBeVisible();
+    // 没进过聊天就没有上次的会话，这个出口不出现。
+    expect(screen.queryByRole('button', { name: '先聊上次的' })).not.toBeInTheDocument();
 
     const firstStale = screen.getByRole('button', { name: /悉达多-乔达摩/ });
     expect(firstStale).toHaveClass('ly-sage');
@@ -255,9 +261,7 @@ describe('首页鱼元不足态', () => {
 
     renderApp({ viewer: QUOTA_VIEWER });
 
-    await user.click(
-      await screen.findByRole('button', { name: /鱼元用完了，补额后可以继续/ }),
-    );
+    await user.click(await screen.findByRole('button', { name: /鱼元用完了，补额后可以继续/ }));
 
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getByRole('textbox', { name: '兑换码' })).toBeVisible();
@@ -434,5 +438,124 @@ describe('「全部 43 位」展开', () => {
     expect(screen.getAllByRole('link')).toHaveLength(12);
     expect(scroll.scrollTop).toBe(420);
     expect(requests).toBe(1);
+  });
+});
+
+describe('首页「先聊上次的」', () => {
+  function lastConversationOf(value: unknown): string {
+    window.localStorage.setItem('lunyu.lastConversation', JSON.stringify(value));
+    return window.localStorage.getItem('lunyu.lastConversation') ?? '';
+  }
+
+  it('记着上次私聊时回到那位智者，不再停在没有动作的按钮上', async () => {
+    let failed = false;
+    server.use(
+      http.get('*/api/v1/sages', () =>
+        failed
+          ? HttpResponse.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 })
+          : HttpResponse.json(payload),
+      ),
+      http.post('*/api/v1/conversations', () =>
+        HttpResponse.json({
+          conversationId: 'conv-60',
+          kind: 'single',
+          seats: null,
+          created: false,
+        }),
+      ),
+      http.get('*/api/v1/conversations/conv-60/messages', () =>
+        HttpResponse.json({ items: [], nextBefore: null, hasMore: false }),
+      ),
+    );
+    lastConversationOf({ kind: 'single', conversationId: 'conv-60', sageId: 60 });
+
+    const { queryClient } = renderApp();
+    await screen.findByRole('link', { name: /悉达多-乔达摩/ });
+    failed = true;
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: directoryQueryKey });
+    });
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: '先聊上次的' }));
+
+    expect(await screen.findByRole('heading', { name: '悉达多-乔达摩' })).toBeVisible();
+  });
+
+  it('记着上次群聊时进入那个会话页', async () => {
+    let failed = false;
+    server.use(
+      http.get('*/api/v1/sages', () =>
+        failed
+          ? HttpResponse.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 })
+          : HttpResponse.json(payload),
+      ),
+      http.get('*/api/v1/conversations/group-9/messages', () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: 'user-1',
+              seq: 1,
+              role: 'user',
+              sageId: null,
+              content: '上次问的一句',
+              status: 'done',
+            },
+            { id: 'm1', seq: 2, role: 'sage', sageId: 3, content: '上次答的一句', status: 'done' },
+          ],
+          nextBefore: null,
+          hasMore: false,
+        }),
+      ),
+    );
+    lastConversationOf({ kind: 'group', conversationId: 'group-9' });
+
+    const { queryClient } = renderApp();
+    await screen.findByRole('link', { name: /悉达多-乔达摩/ });
+    failed = true;
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: directoryQueryKey });
+    });
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: '先聊上次的' }));
+
+    // 问题卡与自己的气泡都写这一句：两处都在就说明进的是那个会话页。
+    expect(await screen.findAllByText('上次问的一句')).toHaveLength(2);
+  });
+});
+
+describe('登录后认领游客会话', () => {
+  it('认领失败不阻塞登录，页面上给一次可重试的提示', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    useDirectory(() => HttpResponse.json(payload));
+    const mePort = createStaticMePort(GUEST_VIEWER);
+    const loginPort = {
+      signIn: () => {
+        mePort.setViewer({
+          authed: true,
+          balanceFish: 10_000,
+          guestRemaining: null,
+          profileCompleted: false,
+        });
+        return Promise.resolve();
+      },
+    };
+    const claimPort = { claim: () => Promise.reject(new Error('db down')) };
+
+    renderApp({ mePort, loginPort, claimPort });
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: '登录' }));
+
+    // 登录本身照常完成，提示只是补一个重试出口。
+    expect(await screen.findByText('10,000')).toBeVisible();
+    expect(await screen.findByText('游客期间的对话没认领上。')).toBeVisible();
+    expect(screen.getByRole('button', { name: '重试' })).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: '不用了' }));
+
+    expect(screen.queryByText('游客期间的对话没认领上。')).not.toBeInTheDocument();
+    warn.mockRestore();
   });
 });

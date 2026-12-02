@@ -7,7 +7,7 @@ const testDir = path.dirname(fileURLToPath(import.meta.url));
 const artifactsDir = path.join(testDir, '..', 'artifacts');
 
 export type A11yFinding = {
-  readonly rule: 'contrast' | 'touch' | 'overlap' | 'focus' | 'focus-clip';
+  readonly rule: 'contrast' | 'touch' | 'overlap' | 'name' | 'focus' | 'focus-clip';
   readonly target: string;
   readonly detail: string;
 };
@@ -32,7 +32,11 @@ export type FocusAudit = {
  */
 export async function auditScreen(page: Page, label: string): Promise<ScreenAudit> {
   return page.evaluate((screenLabel) => {
-    type Finding = { rule: 'contrast' | 'touch' | 'overlap'; target: string; detail: string };
+    type Finding = {
+      rule: 'contrast' | 'touch' | 'overlap' | 'name';
+      target: string;
+      detail: string;
+    };
 
     function describeElement(element: Element): string {
       const tag = element.tagName.toLowerCase();
@@ -42,6 +46,44 @@ export async function auditScreen(page: Page, label: string): Promise<ScreenAudi
           : '';
       const text = (element.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 28);
       return tag + className + (text === '' ? '' : '「' + text + '」');
+    }
+
+    // 可访问名按最常见的三种来源取：aria-label、aria-labelledby、可见文字。
+    // 表单控件没有标签就是没有可访问名，不在这里补 placeholder（placeholder 不是名字）。
+    function accessibleName(element: Element): string {
+      const ariaLabel = element.getAttribute('aria-label');
+      if (ariaLabel !== null && ariaLabel.trim() !== '') return ariaLabel.trim();
+      const labelledBy = element.getAttribute('aria-labelledby');
+      if (labelledBy !== null && labelledBy.trim() !== '') {
+        const text = labelledBy
+          .split(/\s+/)
+          .map((id) => document.getElementById(id)?.textContent ?? '')
+          .join(' ')
+          .trim();
+        if (text !== '') return text;
+      }
+      const tag = element.tagName.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return '';
+      return (element.textContent ?? '').trim().replace(/\s+/g, ' ');
+    }
+
+    // 控件类型按角色算：输入框与按钮同名时读屏用户分不清该写字还是该按下去。
+    function controlKind(element: Element): string {
+      const role = element.getAttribute('role');
+      if (role !== null && role !== '') return role;
+      const tag = element.tagName.toLowerCase();
+      if (tag === 'a') return 'link';
+      if (tag === 'button') return 'button';
+      if (tag === 'textarea') return 'textbox';
+      if (tag === 'select') return 'combobox';
+      if (tag === 'input') {
+        const type = (element.getAttribute('type') ?? 'text').toLowerCase();
+        if (type === 'radio') return 'radio';
+        if (type === 'checkbox') return 'checkbox';
+        if (type === 'button' || type === 'submit' || type === 'reset') return 'button';
+        return 'textbox';
+      }
+      return tag;
     }
 
     const canvas = document.createElement('canvas');
@@ -269,6 +311,30 @@ export async function auditScreen(page: Page, label: string): Promise<ScreenAudi
           });
         }
       }
+    }
+
+    // 不同类型控件不得同名：输入框与发送按钮都叫「发送」是这次审查的 S-8/S-13。
+    const kindsByName = new Map<string, Set<string>>();
+    for (const element of interactive) {
+      const style = getComputedStyle(element);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      if (element.matches('[disabled], [aria-disabled="true"]')) continue;
+      if (element.getAttribute('type') === 'hidden') continue;
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const name = accessibleName(element);
+      if (name === '') continue;
+      const kinds = kindsByName.get(name) ?? new Set<string>();
+      kinds.add(controlKind(element));
+      kindsByName.set(name, kinds);
+    }
+    for (const [name, kinds] of kindsByName) {
+      if (kinds.size < 2) continue;
+      findings.push({
+        rule: 'name',
+        target: '「' + name + '」',
+        detail: '不同类型控件同名：' + [...kinds].join('、'),
+      });
     }
 
     return {

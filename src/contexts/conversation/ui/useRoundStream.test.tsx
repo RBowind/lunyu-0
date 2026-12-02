@@ -59,10 +59,7 @@ function createPort(options: {
   };
 }
 
-function setup(
-  port: ConversationPort,
-  callbacks: { readonly onQuotaExhausted?: () => void } = {},
-) {
+function setup(port: ConversationPort, callbacks: { readonly onQuotaExhausted?: () => void } = {}) {
   const onSettled = vi.fn(() => Promise.resolve());
   const onQuotaExhausted = callbacks.onQuotaExhausted ?? vi.fn();
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -151,7 +148,10 @@ describe('useRoundStream', () => {
     const { result, onSettled } = setup(
       createPort({
         startEvents: cutEvents,
-        continueEvents: [{ type: 'seat_start', messageId: 'reply-1', seat: 1, sageId: 3 }, ...doneEvents],
+        continueEvents: [
+          { type: 'seat_start', messageId: 'reply-1', seat: 1, sageId: 3 },
+          ...doneEvents,
+        ],
         onContinue: (arguments_) => {
           continues.push(
             arguments_.messageId === undefined
@@ -185,7 +185,13 @@ describe('useRoundStream', () => {
       createPort({
         startEvents: cutEvents,
         continueEvents: [
-          { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 1, balanceFish: 9_960 },
+          {
+            type: 'round_settled',
+            roundId: 'r1',
+            status: 'settled',
+            chargedCount: 1,
+            balanceFish: 9_960,
+          },
         ],
         onContinue: (arguments_) => {
           continues.push(
@@ -275,5 +281,72 @@ describe('useRoundStream', () => {
     expect(result.current.state.status).toBe('paused');
     expect(result.current.state.replyText).toBe('你问');
     expect(result.current.state.replyStatus).toBe('cut');
+  });
+});
+
+describe('ack 之后断流', () => {
+  it('一个座位事件都没来就结束：留在暂停态，轮标识与失败都留着', async () => {
+    const { result } = setup(
+      createPort({
+        startEvents: [{ type: 'ack', roundId: 'r1', seq: 1, userMessageId: 'user-1' }],
+      }),
+    );
+
+    await act(async () => {
+      await result.current.send('问一句');
+    });
+
+    expect(result.current.state.status).toBe('paused');
+    expect(result.current.state.roundId).toBe('r1');
+    expect(result.current.state.messageId).toBeNull();
+    expect(result.current.state.userText).toBe('问一句');
+    expect(result.current.state.failure).toBe('这一轮没接住，已写的内容都留着。');
+  });
+
+  it('ack 之后抛错、没有 seat_done：失败不随 idleState 消失，结束出口能收尾', async () => {
+    const continues: ContinueCall[] = [];
+    const port: ConversationPort = {
+      openSingle: () =>
+        Promise.resolve({ conversationId: 'conv-1', kind: 'single', seats: null, created: true }),
+      openGroup: () =>
+        Promise.resolve({ conversationId: 'conv-1', kind: 'group', seats: null, created: true }),
+      listMessages: idlePage,
+      startRound() {
+        return (async function* stream(): AsyncIterable<StreamEvent> {
+          await Promise.resolve();
+          yield { type: 'ack', roundId: 'r1', seq: 1, userMessageId: 'user-1' };
+          throw new ConversationError('unavailable', '网络断了');
+        })();
+      },
+      continueRound(arguments_) {
+        continues.push({ roundId: arguments_.roundId, action: arguments_.action });
+        return generator([
+          {
+            type: 'round_settled',
+            roundId: 'r1',
+            status: 'settled',
+            chargedCount: 0,
+            balanceFish: null,
+          },
+        ]);
+      },
+    };
+    const { result, onSettled } = setup(port);
+
+    await act(async () => {
+      await result.current.send('问一句');
+    });
+
+    expect(result.current.state.status).toBe('paused');
+    expect(result.current.state.roundId).toBe('r1');
+    expect(result.current.state.failure).toBe('这一轮没接住，已写的内容都留着。');
+
+    await act(async () => {
+      await result.current.accept();
+    });
+
+    expect(continues).toEqual([{ roundId: 'r1', action: 'next' }]);
+    await waitFor(() => expect(result.current.state.status).toBe('idle'));
+    expect(onSettled).toHaveBeenCalledTimes(1);
   });
 });
