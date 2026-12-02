@@ -451,3 +451,131 @@ var _ = Describe("群聊存储", func() {
 		}
 	})
 })
+
+var _ = Describe("暂停续轮存储", func() {
+	BeforeEach(func() {
+		migrate()
+	})
+
+	buildGroupRound := func(ctx SpecContext, requestID string) (conversation.Conversation, conversation.Round, []conversation.Message) {
+		now := time.Now().UTC().Truncate(time.Millisecond)
+		seats := []int{3, 4, 1}
+		item := conversation.Conversation{
+			ID: app.NewID(), Kind: conversation.KindGroup,
+			OwnerType: conversation.OwnerAccount, OwnerKey: "dev:pause",
+			CreatedAt: now, LastActivityAt: now,
+		}
+		ExpectWithOffset(1, conversationRepo().CreateConversation(ctx, item)).To(Succeed())
+		round := conversation.Round{
+			ID: app.NewID(), ConversationID: item.ID, RequestID: requestID,
+			Trigger: conversation.TriggerQuestion, UserInput: "一个人怎样才算想清楚？",
+			Status: conversation.RoundGenerating, CreatedAt: now, UpdatedAt: now,
+		}
+		user := conversation.Message{
+			ID: app.NewID(), ConversationID: item.ID, RoundID: round.ID,
+			Role: conversation.RoleUser, Content: "一个人怎样才算想清楚？",
+			Status: conversation.MessageDone, CreatedAt: now,
+		}
+		replies := make([]conversation.Message, 0, len(seats))
+		for index, sageID := range seats {
+			seat := index + 1
+			replies = append(replies, conversation.Message{
+				ID: app.NewID(), ConversationID: item.ID, RoundID: round.ID,
+				Role: conversation.RoleSage, SageID: &sageID, SeatOrder: &seat,
+				Status: conversation.MessageThinking, CreatedAt: now,
+			})
+		}
+		_, _, storedReplies, err := conversationRepo().CreateGroupRound(ctx, round, user, replies, seats)
+		ExpectWithOffset(1, err).NotTo(HaveOccurred())
+		return item, round, storedReplies
+	}
+
+	It("中途中断的轮停在暂停态并记住已计费条数，续写追加同一行", func(ctx SpecContext) {
+		item, round, replies := buildGroupRound(ctx, "req-1")
+		now := time.Now().UTC().Truncate(time.Millisecond)
+		Expect(conversationRepo().MarkMessageSpeaking(ctx, replies[0].ID, now)).To(Succeed())
+		Expect(conversationRepo().AppendMessageText(ctx, replies[0].ID, "仁者爱人。")).To(Succeed())
+		Expect(conversationRepo().FinalizeMessage(ctx, replies[0].ID, conversation.MessageDone)).To(Succeed())
+		Expect(conversationRepo().MarkMessageSpeaking(ctx, replies[1].ID, now)).To(Succeed())
+		Expect(conversationRepo().AppendMessageText(ctx, replies[1].ID, "道可")).To(Succeed())
+		Expect(conversationRepo().FinalizeMessage(ctx, replies[1].ID, conversation.MessageCut)).To(Succeed())
+
+		Expect(conversationRepo().PauseRound(ctx, round.ID, 1, now)).To(Succeed())
+
+		stored, found, err := conversationRepo().GetRound(ctx, round.ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(stored.Status).To(Equal(conversation.RoundPaused))
+		Expect(stored.ChargedCount).To(Equal(1))
+
+		items, err := conversationRepo().ListRoundMessages(ctx, round.ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(items).To(HaveLen(4))
+		Expect(items[0].Role).To(Equal(conversation.RoleUser))
+		Expect(items[1].Status).To(Equal(conversation.MessageDone))
+		Expect(items[2].Status).To(Equal(conversation.MessageCut))
+		Expect(items[2].Content).To(Equal("道可"))
+		Expect(items[3].Status).To(Equal(conversation.MessageThinking))
+
+		// 恢复后续写接在同一行，座位与消息总数都不变。
+		Expect(conversationRepo().ResumeRound(ctx, round.ID, replies[1].ID, now)).To(Succeed())
+		Expect(conversationRepo().AppendMessageText(ctx, replies[1].ID, "道，非常道。")).To(Succeed())
+		Expect(conversationRepo().FinalizeMessage(ctx, replies[1].ID, conversation.MessageDone)).To(Succeed())
+		Expect(conversationRepo().AppendMessageText(ctx, replies[2].ID, "我唯一知道的是我一无所知。")).To(Succeed())
+		Expect(conversationRepo().FinalizeMessage(ctx, replies[2].ID, conversation.MessageDone)).To(Succeed())
+		Expect(conversationRepo().SettleRound(ctx, round.ID, conversation.RoundSettled, 2, now)).To(Succeed())
+
+		reopened, found, err := conversationRepo().GetRound(ctx, round.ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(reopened.Status).To(Equal(conversation.RoundSettled))
+		Expect(reopened.ChargedCount).To(Equal(2))
+
+		continued, found, err := conversationRepo().GetMessage(ctx, replies[1].ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(continued.Content).To(Equal("道可道，非常道。"))
+		Expect(continued.Status).To(Equal(conversation.MessageDone))
+
+		all, err := conversationRepo().ListMessages(ctx, item.ID, nil, 10)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(all).To(HaveLen(4))
+		storedConversation, found, err := conversationRepo().GetConversation(ctx, item.ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(storedConversation.Seats).To(Equal([]int{3, 4, 1}))
+	})
+
+	It("另起话题时把暂停轮提前终止并保留已写内容", func(ctx SpecContext) {
+		_, round, replies := buildGroupRound(ctx, "req-1")
+		now := time.Now().UTC().Truncate(time.Millisecond)
+		Expect(conversationRepo().AppendMessageText(ctx, replies[1].ID, "道可")).To(Succeed())
+		Expect(conversationRepo().FinalizeMessage(ctx, replies[1].ID, conversation.MessageCut)).To(Succeed())
+		Expect(conversationRepo().PauseRound(ctx, round.ID, 1, now)).To(Succeed())
+		Expect(conversationRepo().ReopenRound(ctx, round.ID, now)).To(Succeed())
+
+		stored, found, err := conversationRepo().GetRound(ctx, round.ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(stored.Status).To(Equal(conversation.RoundGenerating))
+		Expect(conversationRepo().PauseRound(ctx, round.ID, 2, now)).To(Succeed())
+		Expect(conversationRepo().HaltPausedRounds(ctx, round.ConversationID, now)).To(Succeed())
+
+		halted, found, err := conversationRepo().GetRound(ctx, round.ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(halted.Status).To(Equal(conversation.RoundHalted))
+		Expect(halted.ChargedCount).To(Equal(2))
+		Expect(halted.SettledAt).NotTo(BeNil())
+
+		cut, found, err := conversationRepo().GetMessage(ctx, replies[1].ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(cut.Content).To(Equal("道可"))
+		Expect(cut.Status).To(Equal(conversation.MessageCut))
+		unstarted, found, err := conversationRepo().GetMessage(ctx, replies[2].ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(unstarted.Status).To(Equal(conversation.MessageCut))
+	})
+})

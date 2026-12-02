@@ -21,6 +21,7 @@ const ROSTER_LIVE = '正在论见';
 const MENTION_TITLE = '点名一位智者';
 const MENTION_TEXT = '只有被点到的一位接过这一问，阵容不变。';
 const MAX_INPUT = 1000;
+const CUT_INLINE_TEXT = '他的部分已经保留。可以让下一位接着说，也可以只重试他。';
 
 // 同一会话的自动开桌只跑一次，避免开发态重复挂载时重复开轮。
 const autoStartedConversations = new Set<string>();
@@ -88,16 +89,35 @@ function Roster({ seats, live }: { seats: readonly SeatAssignment[]; live: boole
   );
 }
 
+function CutInline({ onRetry, onNext }: { onRetry: () => void; onNext: () => void }) {
+  return (
+    <div className="ly-inline">
+      <p className="ly-inline__title">这一位没说完</p>
+      <p className="ly-inline__text">{CUT_INLINE_TEXT}</p>
+      <div className="ly-inline__actions">
+        <button className="ly-btn ly-btn--ghost" type="button" onClick={onRetry}>
+          重试他
+        </button>
+        <button className="ly-btn ly-btn--quiet" type="button" onClick={onNext}>
+          让下一位接着
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function GroupTurnView({
   sage,
   seat,
   content,
   status,
+  inline,
 }: {
   sage: Sage | undefined;
   seat: number;
   content: string;
   status: Message['status'];
+  inline?: ReactNode;
 }) {
   const portrait = sage === undefined ? undefined : resolvePortrait(sage.portraitUrl);
   const speaking = status === 'speaking';
@@ -123,6 +143,7 @@ function GroupTurnView({
         {content}
         {speaking ? <span className="ly-cursor" /> : null}
       </div>
+      {inline}
     </article>
   );
 }
@@ -289,7 +310,7 @@ export function GroupChatPage() {
     [messages.data],
   );
   const persistedSeats = useMemo(() => deriveSeats(persisted), [persisted]);
-  const { state, send, retry, stop } = useGroupRound({
+  const { state, send, retry, retrySeat, nextSeat, stop } = useGroupRound({
     conversationId,
     seats: persistedSeats,
     onSettled,
@@ -316,7 +337,9 @@ export function GroupChatPage() {
     }
   }, [profileRequired]);
 
-  const streaming = state.phase !== 'idle';
+  const active = state.phase !== 'idle';
+  const streaming = state.phase === 'matching' || state.phase === 'streaming';
+  const paused = state.phase === 'paused';
   const pendingStart =
     initialTopic !== undefined &&
     state.phase === 'idle' &&
@@ -353,7 +376,7 @@ export function GroupChatPage() {
     if (typeof element.scrollTo === 'function') {
       element.scrollTo({ top: element.scrollHeight });
     }
-  }, [persisted.length, state.turns, streaming]);
+  }, [persisted.length, state.turns, active]);
 
   const sageByID = useMemo(
     () => new Map((directory.data?.sages ?? []).map((sage) => [sage.id, sage])),
@@ -378,6 +401,12 @@ export function GroupChatPage() {
     }
     setHint(null);
     setDraft('');
+    // 暂停期间另起话题：服务端把暂停轮提前终止，这一句按新问题开轮。
+    if (paused) {
+      setMentionTarget(null);
+      void send(text);
+      return;
+    }
     if (mentionTarget !== null) {
       const target = mentionTarget;
       setMentionTarget(null);
@@ -467,7 +496,7 @@ export function GroupChatPage() {
                 />
               );
             })}
-          {streaming
+          {active
             ? state.turns.map((turn: GroupTurn) => (
                 <GroupTurnView
                   key={turn.seat}
@@ -475,6 +504,18 @@ export function GroupChatPage() {
                   seat={turn.seat}
                   content={turn.text}
                   status={turn.status}
+                  inline={
+                    paused && turn.messageId === state.pausedMessageId ? (
+                      <CutInline
+                        onRetry={() => {
+                          void retrySeat();
+                        }}
+                        onNext={() => {
+                          void nextSeat();
+                        }}
+                      />
+                    ) : undefined
+                  }
                 />
               ))
             : null}

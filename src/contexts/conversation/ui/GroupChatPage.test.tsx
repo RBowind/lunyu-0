@@ -11,6 +11,7 @@ import { renderApp } from '../../../test/renderApp';
 import { server } from '../../../test/server';
 import {
   ConversationError,
+  type ContinueRoundArguments,
   type ConversationPort,
   type StartRoundArguments,
 } from '../app/conversation';
@@ -34,6 +35,10 @@ function delay(milliseconds: number): Promise<void> {
   });
 }
 
+function ackEvent(roundId = 'r1'): StreamEvent {
+  return { type: 'ack', roundId, seq: 1, userMessageId: 'u1' };
+}
+
 function seatsEvent(ids: readonly number[]): StreamEvent {
   return { type: 'seats', seats: ids.map((sageId, index) => ({ seat: index + 1, sageId })) };
 }
@@ -55,6 +60,15 @@ function seatDone(seat: number): StreamEvent {
   };
 }
 
+function seatCut(seat: number): StreamEvent {
+  return {
+    type: 'seat_done',
+    messageId: `m${String(seat)}`,
+    status: 'cut',
+    firstTextAt: '2026-12-02T10:00:00Z',
+  };
+}
+
 function settledEvent(): StreamEvent {
   return { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 0, balanceFish: null };
 }
@@ -65,14 +79,21 @@ type FakeOptions = {
   readonly events?: readonly StreamEvent[];
   readonly delayMs?: number;
   readonly startError?: ConversationError;
+  readonly continueEvents?: readonly StreamEvent[];
   readonly onRound?: (arguments_: StartRoundArguments) => void;
+  readonly onContinue?: (arguments_: ContinueRoundArguments) => void;
   readonly onEmit?: (event: StreamEvent) => void;
   readonly mePort?: MePort;
   readonly topUpPort?: TopUpPort;
 };
 
-function createFakePort(options: FakeOptions): { port: ConversationPort; rounds: () => number } {
+function createFakePort(options: FakeOptions): {
+  port: ConversationPort;
+  rounds: () => number;
+  continues: () => readonly ContinueRoundArguments[];
+} {
   let rounds = 0;
+  const continues: ContinueRoundArguments[] = [];
   const port: ConversationPort = {
     openSingle() {
       throw new Error('不该走私聊');
@@ -94,11 +115,17 @@ function createFakePort(options: FakeOptions): { port: ConversationPort; rounds:
         yield event;
       }
     },
-    continueRound(): AsyncIterable<StreamEvent> {
-      throw new Error('不该续写');
+    async *continueRound(arguments_: ContinueRoundArguments): AsyncIterable<StreamEvent> {
+      continues.push(arguments_);
+      options.onContinue?.(arguments_);
+      for (const event of options.continueEvents ?? []) {
+        await delay(options.delayMs ?? 0);
+        if (arguments_.signal.aborted) return;
+        yield event;
+      }
     },
   };
-  return { port, rounds: () => rounds };
+  return { port, rounds: () => rounds, continues: () => continues };
 }
 
 // 受控端口：测试自己按事件推进，用来核对每位座位在每一刻的标签。
@@ -738,5 +765,177 @@ describe('轮后的追问与点名', () => {
     // 四位应答都在页面上：原阵容三位，加上被点者新答的一条，没有多余座位。
     expect(document.querySelectorAll('.ly-turn')).toHaveLength(4);
   });
+  it('某一位中断后停在暂停态，行内给两个出口，余下座位不自动开跑', async () => {
+    const fake = createFakePort({
+      conversationId: 'group-pause-cut',
+      messages: emptyPage,
+      events: [
+        ackEvent(),
+        seatsEvent([3, 4, 1]),
+        seatStart(1, 3),
+        seatDelta(1, '孔子说'),
+        seatDone(1),
+        seatStart(2, 4),
+        seatDelta(2, '老子说'),
+        seatCut(2),
+      ],
+      delayMs: 5,
+    });
+    renderApp(['/group/new'], { conversationPort: fake.port });
+
+    await submitTopic();
+
+    expect(await screen.findByRole('button', { name: '重试他' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '让下一位接着' })).toBeVisible();
+    expect(screen.getAllByText('这一位没说完')).toHaveLength(2);
+    expect(screen.getByText('孔子说')).toBeVisible();
+    expect(screen.getByText('老子说')).toBeVisible();
+    // 余下座位仍停在思考中，不自动开跑。
+    expect(screen.getAllByText('思考中')).toHaveLength(1);
+    expect(screen.queryByText('苏格拉底说')).toBeNull();
+    expect(screen.queryByText('正在说')).toBeNull();
+    expect(fake.continues()).toHaveLength(0);
+  });
+
+  it('重试他续写同一条，再跑完余下座位，结清后两个出口消失', async () => {
+    let settled = false;
+    const fake = createFakePort({
+      conversationId: 'group-pause-retry',
+      messages: () =>
+        settled
+          ? page([
+              { id: 'user-1', seq: 1, role: 'user', sageId: null, content: topic, status: 'done' },
+              { id: 'm1', seq: 2, role: 'sage', sageId: 3, content: '孔子说', status: 'done' },
+              { id: 'm2', seq: 3, role: 'sage', sageId: 4, content: '老子说接着说完', status: 'done' },
+              { id: 'm3', seq: 4, role: 'sage', sageId: 1, content: '苏格拉底说', status: 'done' },
+            ])
+          : emptyPage(),
+      events: [
+        ackEvent(),
+        seatsEvent([3, 4, 1]),
+        seatStart(1, 3),
+        seatDelta(1, '孔子说'),
+        seatDone(1),
+        seatStart(2, 4),
+        seatDelta(2, '老子说'),
+        seatCut(2),
+      ],
+      continueEvents: [
+        seatStart(2, 4),
+        seatDelta(2, '接着说完'),
+        seatDone(2),
+        seatStart(3, 1),
+        seatDelta(3, '苏格拉底说'),
+        seatDone(3),
+        { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 2, balanceFish: 9_960 },
+      ],
+      delayMs: 0,
+    });
+    renderApp(['/group/new'], { conversationPort: fake.port });
+
+    await submitTopic();
+    await userEvent.click(await screen.findByRole('button', { name: '重试他' }));
+    settled = true;
+    await act(async () => {
+      await delay(400);
+    });
+    const continued = fake.continues();
+    expect(continued).toHaveLength(1);
+    expect(continued[0]?.roundId).toBe('r1');
+    expect(continued[0]?.action).toBe('retry');
+    expect(continued[0]?.messageId).toBe('m2');
+
+    expect(await screen.findByText('老子说接着说完')).toBeVisible();
+    expect(screen.getByText('苏格拉底说')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '重试他' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '让下一位接着' })).toBeNull();
+    expect(screen.queryByText('正在说')).toBeNull();
+    expect(document.querySelectorAll('.ly-turn.is-speaking')).toHaveLength(0);
+  });
+
+  it('让下一位接着跳过中断的座位，从下一座位跑完余下座位', async () => {
+    let settled = false;
+    const fake = createFakePort({
+      conversationId: 'group-pause-next',
+      messages: () =>
+        settled
+          ? page([
+              { id: 'user-1', seq: 1, role: 'user', sageId: null, content: topic, status: 'done' },
+              { id: 'm1', seq: 2, role: 'sage', sageId: 3, content: '孔子说', status: 'done' },
+              { id: 'm2', seq: 3, role: 'sage', sageId: 4, content: '老子说', status: 'cut' },
+              { id: 'm3', seq: 4, role: 'sage', sageId: 1, content: '苏格拉底说', status: 'done' },
+            ])
+          : emptyPage(),
+      events: [
+        ackEvent(),
+        seatsEvent([3, 4, 1]),
+        seatStart(1, 3),
+        seatDelta(1, '孔子说'),
+        seatDone(1),
+        seatStart(2, 4),
+        seatDelta(2, '老子说'),
+        seatCut(2),
+      ],
+      continueEvents: [
+        seatStart(3, 1),
+        seatDelta(3, '苏格拉底说'),
+        seatDone(3),
+        { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 2, balanceFish: 9_960 },
+      ],
+      delayMs: 10,
+      onContinue: () => {
+        settled = true;
+      },
+    });
+    renderApp(['/group/new'], { conversationPort: fake.port });
+
+    await submitTopic();
+    await userEvent.click(await screen.findByRole('button', { name: '让下一位接着' }));
+
+    expect(await screen.findByText('苏格拉底说')).toBeVisible();
+    const continued = fake.continues();
+    expect(continued).toHaveLength(1);
+    expect(continued[0]?.action).toBe('next');
+    expect(continued[0]?.messageId).toBeUndefined();
+    expect(continued[0]?.roundId).toBe('r1');
+    expect(screen.queryByRole('button', { name: '重试他' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '让下一位接着' })).toBeNull();
+    expect(screen.getByText('老子说')).toBeVisible();
+  });
+
+  it('暂停期间另起话题按新问题开轮，不沿用追问', async () => {
+    const started: StartRoundArguments[] = [];
+    const fake = createFakePort({
+      conversationId: 'group-pause-topic',
+      messages: emptyPage,
+      events: [
+        ackEvent(),
+        seatsEvent([3, 4, 1]),
+        seatStart(1, 3),
+        seatDelta(1, '孔子说'),
+        seatDone(1),
+        seatStart(2, 4),
+        seatDelta(2, '老子说'),
+        seatCut(2),
+      ],
+      delayMs: 5,
+      onRound: (arguments_) => {
+        started.push(arguments_);
+      },
+    });
+    renderApp(['/group/new'], { conversationPort: fake.port });
+
+    await submitTopic();
+    await screen.findByRole('button', { name: '重试他' });
+
+    await userEvent.type(screen.getByRole('textbox', { name: '发送' }), '换一个话题');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    await waitFor(() => expect(started).toHaveLength(2));
+    expect(started[1]?.trigger).toBe('question');
+    expect(started[1]?.input).toBe('换一个话题');
+    expect(fake.continues()).toHaveLength(0);
+  });
 });
+
 

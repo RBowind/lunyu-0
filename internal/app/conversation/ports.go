@@ -99,15 +99,18 @@ type Repository interface {
 	FindRoundByRequestID(ctx context.Context, conversationID, requestID string) (conversation.Round, bool, error)
 	GetRound(ctx context.Context, roundID string) (conversation.Round, bool, error)
 	GetMessage(ctx context.Context, messageID string) (conversation.Message, bool, error)
+	ListRoundMessages(ctx context.Context, roundID string) ([]conversation.Message, error)
 	HasGeneratingRound(ctx context.Context, conversationID string) (bool, error)
 	CreateRound(ctx context.Context, round conversation.Round, userMessage, reply conversation.Message) (conversation.Round, conversation.Message, conversation.Message, error)
 	CreateGroupRound(ctx context.Context, round conversation.Round, userMessage conversation.Message, replies []conversation.Message, seats []int) (conversation.Round, conversation.Message, []conversation.Message, error)
 	ResumeRound(ctx context.Context, roundID, messageID string, at time.Time) error
+	ReopenRound(ctx context.Context, roundID string, at time.Time) error
 	MarkMessageSpeaking(ctx context.Context, messageID string, at time.Time) error
 	AppendMessageText(ctx context.Context, messageID, text string) error
 	FinalizeMessage(ctx context.Context, messageID string, status conversation.MessageStatus) error
 	SettleRound(ctx context.Context, roundID string, status conversation.RoundStatus, chargedCount int, at time.Time) error
-	PauseRound(ctx context.Context, roundID string, at time.Time) error
+	PauseRound(ctx context.Context, roundID string, chargedCount int, at time.Time) error
+	HaltPausedRounds(ctx context.Context, conversationID string, at time.Time) error
 	ListMessages(ctx context.Context, conversationID string, before *int, limit int) ([]conversation.Message, error)
 }
 

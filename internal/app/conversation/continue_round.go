@@ -2,6 +2,8 @@ package conversation
 
 import (
 	"context"
+	"sort"
+	"strings"
 	"time"
 
 	"lunyu/internal/domain/conversation"
@@ -11,9 +13,9 @@ import (
 type ContinueAction string
 
 const (
-	// ContinueRetry 从已保存正文之后续写该位，完成后结清本轮。
+	// ContinueRetry 从已保存正文之后续写该位，完成后接着跑完余下座位。
 	ContinueRetry ContinueAction = "retry"
-	// ContinueNext 把该位保持中断，直接结清本轮。
+	// ContinueNext 把该位保持中断，从下一座位接着跑完余下座位。
 	ContinueNext ContinueAction = "next"
 )
 
@@ -25,16 +27,17 @@ type ContinueRoundInput struct {
 	MessageID string
 }
 
-// ContinueRound 处理暂停轮上的重试与就这样吧。
+// ContinueRound 处理暂停轮上的重试与让下一位接着。
 type ContinueRound struct {
 	repository Repository
 	sages      SageDirectory
 	billing    Billing
 	generator  Generator
 	clock      Clock
+	runner     *seatStream
 }
 
-// NewContinueRound 装配续写用例。billing 只用来在结清时下发余额，续写不再计费。
+// NewContinueRound 装配续写用例。billing 只用来在结清时下发余额，续写部分不再计费。
 func NewContinueRound(
 	repository Repository,
 	sages SageDirectory,
@@ -42,10 +45,13 @@ func NewContinueRound(
 	generator Generator,
 	clock Clock,
 ) *ContinueRound {
-	return &ContinueRound{repository: repository, sages: sages, billing: billing, generator: generator, clock: clock}
+	return &ContinueRound{
+		repository: repository, sages: sages, billing: billing, generator: generator, clock: clock,
+		runner: newSeatStream(repository, billing, generator, clock),
+	}
 }
 
-// Execute 校验暂停轮与该位应答，续写或结清；失败以事件收尾。
+// Execute 校验暂停轮与该位应答，续写或接续；失败以事件收尾。
 func (uc *ContinueRound) Execute(ctx context.Context, input ContinueRoundInput, sink EventSink) error {
 	if input.Action != ContinueRetry && input.Action != ContinueNext {
 		return ErrInvalidInput
@@ -69,10 +75,25 @@ func (uc *ContinueRound) Execute(ctx context.Context, input ContinueRoundInput, 
 	if !found || !item.BelongsTo(input.Owner) {
 		return ErrConversationNotFound
 	}
-	if item.Kind != conversation.KindSingle {
+
+	switch item.Kind {
+	case conversation.KindSingle:
+		return uc.executeSingle(ctx, item, round, input, sink)
+	case conversation.KindGroup:
+		return uc.executeGroup(ctx, item, round, input, sink)
+	default:
 		return ErrUnsupportedKind
 	}
+}
 
+// executeSingle 保持单聊的「重试」与「就这样吧」：只续写同一条，完成后结清。
+func (uc *ContinueRound) executeSingle(
+	ctx context.Context,
+	item conversation.Conversation,
+	round conversation.Round,
+	input ContinueRoundInput,
+	sink EventSink,
+) error {
 	if input.Action == ContinueNext {
 		at := uc.clock.Now()
 		if err := uc.repository.SettleRound(ctx, round.ID, conversation.RoundSettled, round.ChargedCount, at); err != nil {
@@ -120,6 +141,267 @@ func (uc *ContinueRound) Execute(ctx context.Context, input ContinueRoundInput, 
 	return uc.stream(ctx, item, message, round, sage, sink)
 }
 
+// executeGroup 在暂停轮上续写或跳过中断的一位，再按座位顺序跑完余下座位。
+func (uc *ContinueRound) executeGroup(
+	ctx context.Context,
+	item conversation.Conversation,
+	round conversation.Round,
+	input ContinueRoundInput,
+	sink EventSink,
+) error {
+	messages, err := uc.repository.ListRoundMessages(ctx, round.ID)
+	if err != nil {
+		return err
+	}
+	cut, err := uc.groupTargetMessage(ctx, round, messages, input)
+	if err != nil {
+		return err
+	}
+	if cut.SageID == nil {
+		return ErrUnsupportedKind
+	}
+	seatNumber := 1
+	if cut.SeatOrder != nil {
+		seatNumber = *cut.SeatOrder
+	}
+
+	earlier, err := uc.earlierSpeeches(ctx, messages, seatNumber)
+	if err != nil {
+		return err
+	}
+	replies, seats, err := uc.remainingSeats(ctx, messages, seatNumber)
+	if err != nil {
+		return err
+	}
+
+	cutSage, err := uc.sages.OnlineSage(ctx, *cut.SageID)
+	if err != nil {
+		return err
+	}
+	billing := resumeBillingState(input.Owner, round.ID, round.ChargedCount)
+	at := uc.clock.Now()
+	if input.Action == ContinueRetry {
+		if err := uc.repository.ResumeRound(ctx, round.ID, cut.ID, at); err != nil {
+			return err
+		}
+		if err := sink.SeatStart(cut.ID, seatNumber, *cut.SageID); err != nil {
+			uc.cutGroup(ctx, cut, cut.FirstTextAt, round, billing, sink)
+			return nil
+		}
+		content, ok := uc.continueSeat(ctx, round, cut, cutSage, earlier, replies, billing, sink)
+		if !ok {
+			return nil
+		}
+		earlier = append(earlier, SeatSpeech{Seat: seatNumber, SageName: cutSage.Name, Text: content})
+	} else {
+		if err := uc.repository.ReopenRound(ctx, round.ID, at); err != nil {
+			return err
+		}
+	}
+
+	return uc.runner.run(
+		ctx, round, replies, seats, round.UserInput, earlier, nil, true, billing, sink,
+	)
+}
+
+// groupTargetMessage 找出本次续写针对的中断应答：重试用请求带的那条，接着跑用最前面一条中断。
+func (uc *ContinueRound) groupTargetMessage(
+	ctx context.Context,
+	round conversation.Round,
+	messages []conversation.Message,
+	input ContinueRoundInput,
+) (conversation.Message, error) {
+	if input.Action == ContinueRetry {
+		if input.MessageID == "" {
+			return conversation.Message{}, ErrInvalidInput
+		}
+		message, found, err := uc.repository.GetMessage(ctx, input.MessageID)
+		if err != nil {
+			return conversation.Message{}, err
+		}
+		if !found || message.RoundID != round.ID || message.Role != conversation.RoleSage ||
+			message.Status != conversation.MessageCut {
+			return conversation.Message{}, ErrMessageNotFound
+		}
+		return message, nil
+	}
+	for _, message := range messages {
+		if message.Role == conversation.RoleSage && message.Status == conversation.MessageCut {
+			return message, nil
+		}
+	}
+	return conversation.Message{}, ErrMessageNotFound
+}
+
+// earlierSpeeches 取该位之前已经说完的各席正文，按座位顺序带进生成请求。
+func (uc *ContinueRound) earlierSpeeches(
+	ctx context.Context,
+	messages []conversation.Message,
+	seatNumber int,
+) ([]SeatSpeech, error) {
+	speeches := make([]SeatSpeech, 0, conversation.MaxSeats)
+	for _, message := range messages {
+		if message.Role != conversation.RoleSage || message.SeatOrder == nil ||
+			*message.SeatOrder >= seatNumber || message.Status != conversation.MessageDone ||
+			message.Content == "" || message.SageID == nil {
+			continue
+		}
+		sage, err := uc.sages.OnlineSage(ctx, *message.SageID)
+		if err != nil {
+			return nil, err
+		}
+		speeches = append(speeches, SeatSpeech{Seat: *message.SeatOrder, SageName: sage.Name, Text: message.Content})
+	}
+	return speeches, nil
+}
+
+// remainingSeats 取该位之后尚未跑完的座位，按座位号排好并补齐智者档案。
+func (uc *ContinueRound) remainingSeats(
+	ctx context.Context,
+	messages []conversation.Message,
+	seatNumber int,
+) ([]conversation.Message, []seat, error) {
+	type remaining struct {
+		message conversation.Message
+		sage    SageProfile
+		seat    int
+	}
+	items := make([]remaining, 0, conversation.MaxSeats)
+	for _, message := range messages {
+		if message.Role != conversation.RoleSage || message.SeatOrder == nil ||
+			*message.SeatOrder <= seatNumber || message.SageID == nil {
+			continue
+		}
+		if message.Status == conversation.MessageDone {
+			continue
+		}
+		sage, err := uc.sages.OnlineSage(ctx, *message.SageID)
+		if err != nil {
+			return nil, nil, err
+		}
+		items = append(items, remaining{message: message, sage: sage, seat: *message.SeatOrder})
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].seat < items[j].seat })
+	replies := make([]conversation.Message, 0, len(items))
+	seats := make([]seat, 0, len(items))
+	for _, item := range items {
+		replies = append(replies, item.message)
+		seats = append(seats, seat{number: item.seat, sage: item.sage})
+	}
+	return replies, seats, nil
+}
+
+// continueSeat 把已保存正文当作前缀续写同一条；续写部分不重复计费。
+func (uc *ContinueRound) continueSeat(
+	ctx context.Context,
+	round conversation.Round,
+	message conversation.Message,
+	sage SageProfile,
+	earlier []SeatSpeech,
+	remaining []conversation.Message,
+	billing *billingState,
+	sink EventSink,
+) (string, bool) {
+	upstreamCtx, cancelUpstream := context.WithCancel(ctx)
+	defer cancelUpstream()
+
+	stream, err := uc.generator.Generate(upstreamCtx, GenerateRequest{
+		Sage: sage, Input: round.UserInput, Written: message.Content, Earlier: earlier,
+	})
+	if err != nil {
+		uc.cutGroup(ctx, message, message.FirstTextAt, round, billing, sink)
+		return "", false
+	}
+
+	var written strings.Builder
+	firstTextAt := message.FirstTextAt
+	for {
+		select {
+		case <-ctx.Done():
+			cancelUpstream()
+			uc.runner.endEarly(ctx, []conversation.Message{message})
+			uc.runner.pause(ctx, round.ID, chargedOf(billing))
+			return "", false
+		case delta, ok := <-stream:
+			if !ok {
+				if firstTextAt == nil {
+					uc.cutGroup(ctx, message, nil, round, billing, sink)
+					return "", false
+				}
+				if err := uc.repository.FinalizeMessage(ctx, message.ID, conversation.MessageDone); err != nil {
+					uc.cutGroup(ctx, message, firstTextAt, round, billing, sink)
+					return "", false
+				}
+				if err := sink.SeatDone(message.ID, conversation.MessageDone, firstTextAt); err != nil {
+					uc.runner.pause(ctx, round.ID, chargedOf(billing))
+					return "", false
+				}
+				return message.Content + written.String(), true
+			}
+			if delta.Err != nil {
+				uc.cutGroup(ctx, message, firstTextAt, round, billing, sink)
+				return "", false
+			}
+			if delta.Text == "" {
+				continue
+			}
+			if firstTextAt == nil {
+				at := uc.clock.Now()
+				if billing != nil {
+					charged, err := uc.billing.ChargeAnswer(ctx, billing.accountRef, billing.roundID, message.ID, at)
+					if err != nil {
+						cancelUpstream()
+						uc.cutGroup(ctx, message, nil, round, billing, sink)
+						return "", false
+					}
+					if !charged {
+						cancelUpstream()
+						uc.runner.haltSeat(ctx, billing, message, remaining, sink)
+						return "", false
+					}
+					billing.charged++
+				}
+				if err := uc.repository.MarkMessageSpeaking(ctx, message.ID, at); err != nil {
+					cancelUpstream()
+					uc.cutGroup(ctx, message, nil, round, billing, sink)
+					return "", false
+				}
+				firstTextAt = &at
+			}
+			if err := uc.repository.AppendMessageText(ctx, message.ID, delta.Text); err != nil {
+				cancelUpstream()
+				uc.cutGroup(ctx, message, firstTextAt, round, billing, sink)
+				return "", false
+			}
+			written.WriteString(delta.Text)
+			if err := sink.Delta(message.ID, delta.Text); err != nil {
+				cancelUpstream()
+				uc.runner.endEarly(ctx, []conversation.Message{message})
+				uc.runner.pause(ctx, round.ID, chargedOf(billing))
+				return "", false
+			}
+		}
+	}
+}
+
+// cutGroup 续写再次断流：该位仍为中断、本轮仍暂停，余下座位不生成。
+func (uc *ContinueRound) cutGroup(
+	ctx context.Context,
+	message conversation.Message,
+	firstTextAt *time.Time,
+	round conversation.Round,
+	billing *billingState,
+	sink EventSink,
+) {
+	uc.runner.endEarly(ctx, []conversation.Message{message})
+	uc.runner.pause(ctx, round.ID, chargedOf(billing))
+	if err := sink.SeatDone(message.ID, conversation.MessageCut, firstTextAt); err != nil {
+		return
+	}
+	uc.runner.fail(sink, "UPSTREAM_FAILED", "这一轮没接住，已写的内容都留着。")
+}
+
+// stream 是单聊的续写：只重试一条，完成后直接结清。
 func (uc *ContinueRound) stream(
 	ctx context.Context,
 	item conversation.Conversation,
@@ -144,7 +426,7 @@ func (uc *ContinueRound) stream(
 		select {
 		case <-ctx.Done():
 			cancelUpstream()
-			uc.endEarly(ctx, message.ID, round.ID)
+			uc.endEarly(ctx, message.ID, round.ID, round.ChargedCount)
 			return nil
 		case delta, ok := <-stream:
 			if !ok {
@@ -164,7 +446,7 @@ func (uc *ContinueRound) stream(
 			}
 			if err := sink.Delta(message.ID, delta.Text); err != nil {
 				cancelUpstream()
-				uc.endEarly(ctx, message.ID, round.ID)
+				uc.endEarly(ctx, message.ID, round.ID, round.ChargedCount)
 				return nil
 			}
 		}
@@ -199,7 +481,7 @@ func (uc *ContinueRound) cut(
 	round conversation.Round,
 	sink EventSink,
 ) {
-	uc.endEarly(ctx, message.ID, round.ID)
+	uc.endEarly(ctx, message.ID, round.ID, round.ChargedCount)
 	if err := sink.SeatDone(message.ID, conversation.MessageCut, message.FirstTextAt); err != nil {
 		return
 	}
@@ -223,10 +505,10 @@ func (uc *ContinueRound) fail(sink EventSink) {
 }
 
 // endEarly 在请求上下文已取消时也能完成定稿，因此换一个不受取消影响的上下文。
-func (uc *ContinueRound) endEarly(ctx context.Context, messageID, roundID string) {
+func (uc *ContinueRound) endEarly(ctx context.Context, messageID, roundID string, charged int) {
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	now := uc.clock.Now()
 	_ = uc.repository.FinalizeMessage(writeCtx, messageID, conversation.MessageCut)
-	_ = uc.repository.PauseRound(writeCtx, roundID, now)
+	_ = uc.repository.PauseRound(writeCtx, roundID, charged, now)
 }
