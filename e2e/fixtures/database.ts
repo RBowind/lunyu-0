@@ -1,20 +1,31 @@
 import { execFileSync } from 'node:child_process';
 
 // 端到端只通过 psql 预置数据：码没有开放的发放入口，测试直接在库里放 active 码。
-const DATABASE_URL =
-  process.env.LUNYU_E2E_DATABASE_URL ??
-  'postgres://born@127.0.0.1:5432/lunyu_dev?sslmode=disable';
+const DEFAULT_DATABASE_URL = 'postgres://born@127.0.0.1:5432/lunyu_e2e?sslmode=disable';
+
+// 库名带 _e2e 或 _fix 段才算专用库；工作树分库形如 lunyu_fix_b，也是专用库。
+// 指到开发库会让测试数据混进手工验证的账号、余额与码记录。
+export function resolveE2eDatabaseUrl(): string {
+  const url = process.env.LUNYU_E2E_DATABASE_URL ?? DEFAULT_DATABASE_URL;
+  const name = new URL(url).pathname.replace(/^\//, '');
+  if (/(^|_)e2e(_|$)/.test(name) || /(^|_)fix(_|$)/.test(name)) return url;
+  throw new Error(
+    '端到端只连库名带 _e2e 或 _fix 段的库（缺省 lunyu_e2e），当前是「' +
+      name +
+      '」；请改 LUNYU_E2E_DATABASE_URL，别把测试数据写进开发库。',
+  );
+}
+
+const DATABASE_URL = resolveE2eDatabaseUrl();
 
 function quote(value: string): string {
   return "'" + value.split("'").join("''") + "'";
 }
 
 export function runSQL(statement: string): string {
-  return execFileSync(
-    'psql',
-    [DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-tA', '-c', statement],
-    { encoding: 'utf8' },
-  ).trim();
+  return execFileSync('psql', [DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-tA', '-c', statement], {
+    encoding: 'utf8',
+  }).trim();
 }
 
 export function insertInviteCode(code: string, amountFish = 50_000): void {
