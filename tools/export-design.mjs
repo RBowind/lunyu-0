@@ -8,7 +8,7 @@
 
 做四件事，全部可重跑：
   1. 逐字复制 tokens.css / tokens.json；复制 components.css / app.css / prototype.css，
-     并把产品层样式里残留的十六进制字面量改写成 var()（除 tokens.css 外不许出现十六进制）。
+     并把产品层样式里残留的颜色字面量改写成 var() / color-mix()（除 tokens.css 外不许出现颜色字面量）。
   2. 复制页面实际引用的素材。
   3. 用 headless Chrome 打开原理型的 #sXX-N，清掉计时器后把真实渲染出的应用 DOM 序列化成静态页。
   4. 打开导出的静态页，按 390×844 @2x 截每个状态的基准图。
@@ -48,11 +48,18 @@ const STATES = [
   { id: "S03.6", key: "s03-6", file: "s03-6-group-guest.html", screen: "群聊", name: "游客条", settle: 350 },
 ];
 
-/* 产品层样式里的十六进制字面量：只允许出现在 tokens.css。逐条改写成同名 var()。 */
-const CSS_HEX_MAP = [
+/* 产品层样式里的颜色字面量：只允许出现在 tokens.css。
+   逐条改写成同名 var() 或 color-mix()（与原型样式同一种推导方式），色值不变。 */
+const CSS_COLOR_MAP = [
   ["background: #fafaf7;", "background: var(--color-bg);"],
   ["background: #e60012;", "background: var(--color-accent);"],
   ["border-top-color: #fff;", "border-top-color: var(--color-on-accent);"],
+  ["rgba(250, 250, 247, 0.88)", "color-mix(in srgb, var(--color-bg) 88%, transparent)"],
+  ["rgba(255,255,255,0.4)", "color-mix(in srgb, var(--color-on-accent) 40%, transparent)"],
+  ["rgba(3,110,184,0.24)", "color-mix(in srgb, var(--color-accent-2) 24%, transparent)"],
+  ["rgba(3,110,184,0.16)", "color-mix(in srgb, var(--color-accent-2) 16%, transparent)"],
+  ["rgba(250,250,247,0.94)", "color-mix(in srgb, var(--color-bg) 94%, transparent)"],
+  ["rgba(250,250,247,0.92)", "color-mix(in srgb, var(--color-bg) 92%, transparent)"],
 ];
 
 /* 设计源里三处文案含 PRD 附录 E 的禁用叫法（见配置文档 GF-6a1f7b03）。
@@ -64,7 +71,7 @@ const TERM_MAP = [
 ];
 
 const BANNED = /角色|人物|\bAI\b|\bbot\b|点数|积分|用户/;
-const HEX = /#[0-9a-fA-F]{3,6}/;
+const COLOR_LITERAL = /#[0-9a-fA-F]{3,6}|\brgba?\(|\bhsla?\(/;
 
 const args = parseArgs(process.argv.slice(2));
 if (!args.source) {
@@ -97,10 +104,10 @@ for (const name of ["tokens.css", "tokens.json"]) {
 for (const name of ["components.css", "app.css", "prototype.css"]) {
   const from = join(args.source, name);
   let css = readFileSync(from, "utf8");
-  for (const [a, b] of CSS_HEX_MAP) css = css.split(a).join(b);
-  const left = css.split("\n").filter((l) => HEX.test(l));
+  for (const [a, b] of CSS_COLOR_MAP) css = css.split(a).join(b);
+  const left = css.split("\n").filter((l) => COLOR_LITERAL.test(l));
   if (left.length) {
-    console.error("颜色封闭集合：导出后仍有十六进制字面量，请扩展 CSS_HEX_MAP\n" + left.join("\n"));
+    console.error("颜色封闭集合：导出后仍有颜色字面量，请扩展 CSS_COLOR_MAP\n" + left.join("\n"));
     process.exit(1);
   }
   writeFileSync(join(OUT_SOURCE, name), css);
