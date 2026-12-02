@@ -50,13 +50,13 @@ const isTableRow = (s) => /^\s*\|/.test(s);
   hits.length ? fail("术语", hits) : pass("术语");
 }
 
-// 2 口径：智者总数只有 52。需求文档只写现值，历史冲突只许出现在决策记录与偏离表里。
+// 2 口径：智者总数只有 43。需求文档只写现值，历史冲突只许出现在决策记录里。
 {
   const hits = [];
   {
     const f = "docs/prd.md";
     for (const { n, t } of lines(f)) {
-      if (/48 位|43 位/.test(t)) hits.push(f + ":" + n + " " + t.trim());
+      if (/48 位|52 位/.test(t)) hits.push(f + ":" + n + " " + t.trim());
     }
   }
   const copyPages = [
@@ -65,10 +65,10 @@ const isTableRow = (s) => /^\s*\|/.test(s);
   ];
   for (const p of copyPages) {
     for (const { n, t } of lines(p)) {
-      if (/48 位|43 位/.test(t)) hits.push(p + ":" + n + " " + t.trim().slice(0, 80));
+      if (/48 位|52 位/.test(t)) hits.push(p + ":" + n + " " + t.trim().slice(0, 80));
     }
   }
-  if (!/52/.test(read("docs/prd.md"))) hits.push("docs/prd.md 未写 52");
+  if (!/43/.test(read("docs/prd.md"))) hits.push("docs/prd.md 未写 43");
   hits.length ? fail("口径数字", hits) : pass("口径数字");
 }
 
