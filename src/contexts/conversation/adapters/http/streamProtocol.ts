@@ -11,6 +11,12 @@ const ackSchema = z.object({
   userMessageId: z.string().min(1),
 });
 
+const seatStartSchema = z.object({
+  messageId: z.string().min(1),
+  seat: z.number().int().positive(),
+  sageId: z.number().int().positive(),
+});
+
 const deltaSchema = z.object({
   messageId: z.string().min(1),
   text: z.string(),
@@ -46,6 +52,11 @@ export function parseStreamEvent(raw: RawSseEvent): StreamEvent | null {
       const parsed = ackSchema.safeParse(payload);
       if (!parsed.success) break;
       return { type: 'ack', ...parsed.data };
+    }
+    case 'seat_start': {
+      const parsed = seatStartSchema.safeParse(payload);
+      if (!parsed.success) break;
+      return { type: 'seat_start', ...parsed.data };
     }
     case 'delta': {
       const parsed = deltaSchema.safeParse(payload);
