@@ -19,6 +19,7 @@ var _ = Describe("开一轮群聊", func() {
 		generator  *fakeGenerator
 		matcher    *fakeMatcher
 		profiles   *fakeProfiles
+		billing    *fakeBilling
 		quota      *fakeGuestQuota
 		sink       *eventRecorder
 		use        *app.StartRound
@@ -49,10 +50,11 @@ var _ = Describe("开一轮群聊", func() {
 		generator = &fakeGenerator{chunks: []app.Delta{{Text: "答"}}}
 		matcher = &fakeMatcher{ids: []int{3, 4, 1}}
 		profiles = &fakeProfiles{completed: true}
+		billing = newFakeBilling()
 		quota = &fakeGuestQuota{}
 		sink = &eventRecorder{}
 		use = app.NewStartRound(
-			repository, sages, profiles, generator, matcher, fakeClock{now: testNow},
+			repository, sages, profiles, billing, generator, matcher, fakeClock{now: testNow},
 			app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
 		)
 		input = app.StartRoundInput{
@@ -99,7 +101,7 @@ var _ = Describe("开一轮群聊", func() {
 
 		Expect(sink.settled).To(HaveLen(1))
 		Expect(sink.settled[0].status).To(Equal(conversation.RoundSettled))
-		Expect(sink.settled[0].chargedCount).To(Equal(0))
+		Expect(sink.settled[0].chargedCount).To(Equal(3))
 		Expect(sink.failures).To(BeEmpty())
 
 		Expect(repository.groupRoundCalls).To(Equal(1))

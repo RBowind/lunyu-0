@@ -41,6 +41,7 @@ const roundSettledSchema = z.object({
   roundId: z.string().min(1),
   status: z.enum(['settled', 'halted']),
   chargedCount: z.number().int().nonnegative(),
+  balanceFish: z.number().int().nullable(),
 });
 
 const errorSchema = z.object({

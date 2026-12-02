@@ -20,6 +20,7 @@ var _ = Describe("续写暂停的轮", func() {
 	var (
 		repository *fakeRepository
 		sages      *fakeSages
+		billing    *fakeBilling
 		generator  *fakeGenerator
 		sink       *eventRecorder
 		use        *app.ContinueRound
@@ -50,7 +51,8 @@ var _ = Describe("续写暂停的轮", func() {
 		sages = &fakeSages{profile: app.SageProfile{ID: 3, Name: "孔子", Persona: "你是孔子。"}}
 		generator = &fakeGenerator{}
 		sink = &eventRecorder{}
-		use = app.NewContinueRound(repository, sages, generator, fakeClock{now: testNow})
+		billing = newFakeBilling()
+		use = app.NewContinueRound(repository, sages, billing, generator, fakeClock{now: testNow})
 		owner = conversation.Owner{Type: conversation.OwnerAccount, Key: "dev:demo"}
 		seedPaused("你")
 	})

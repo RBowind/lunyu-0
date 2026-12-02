@@ -8,13 +8,15 @@ import {
   type ReactNode,
 } from 'react';
 import { Link, useParams } from 'react-router';
-import { BalanceBadge, ProfileDialog, useViewer } from '../../account/ui';
+import { BalanceBadge, ProfileDialog, useRefreshViewer, useViewer } from '../../account/ui';
+import { isQuotaInsufficient } from '../../account/domain/viewer';
 import { useSageDirectory } from '../../catalog/ui/useSageDirectory';
 import { resolvePortrait } from '../../catalog/ui/portraitAssets';
 import type { Sage } from '../../catalog/domain/sage';
 import type { Message } from '../domain/message';
 import { ConversationError, mergeMessagePages } from '../app/conversation';
 import { useConversationMessages, useOpenConversation } from './useConversation';
+import { QuotaComposer, QuotaDialog } from './QuotaDialog';
 import { useRoundStream } from './useRoundStream';
 
 const EMPTY_HINT = '先写一句再发送';
@@ -250,20 +252,28 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
   const messages = useConversationMessages(conversationId);
 
   const refreshLatest = messages.refreshLatest;
+  const refreshViewer = useRefreshViewer();
+  // 按条计费的扣减攒到轮末才取一次，流式过程中余额不动。
   const onSettled = useCallback(async () => {
-    await refreshLatest();
-  }, [refreshLatest]);
+    await Promise.all([refreshLatest(), refreshViewer()]);
+  }, [refreshLatest, refreshViewer]);
 
   const [guestExhausted, setGuestExhausted] = useState(false);
   const onGuestExhausted = useCallback(() => {
     setGuestExhausted(true);
   }, []);
+  const [quotaExhausted, setQuotaExhausted] = useState(false);
+  const onQuotaExhausted = useCallback(() => {
+    setQuotaExhausted(true);
+  }, []);
   const { state, send, stop, retry, accept } = useRoundStream({
     conversationId,
     onSettled,
     onGuestExhausted,
+    onQuotaExhausted,
   });
   const viewer = useViewer();
+  const quotaInsufficient = isQuotaInsufficient(viewer);
   const profileRequired = viewer !== null && viewer.authed && !viewer.profileCompleted;
   const [draft, setDraft] = useState('');
   const [hint, setHint] = useState<string | null>(null);
@@ -341,6 +351,8 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
       setProfileOpen(true);
       return;
     }
+    // 余额不足一条时不发请求：输入位已经换成补额。
+    if (quotaInsufficient) return;
     const candidate = forced ?? draft;
     if (candidate.trim() === '') {
       setHint(EMPTY_HINT);
@@ -471,7 +483,10 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
                 </div>
               </div>
             ) : null}
-            {persisted.map((message) => {
+            {persisted
+              // 余额不足停下时没写出来的座位不留空行。
+              .filter((message) => message.role === 'user' || message.content !== '')
+              .map((message) => {
               if (message.role === 'user') {
                 return <MineTurn key={message.id} content={message.content} />;
               }
@@ -514,56 +529,69 @@ export function SageChatPage({ onLogin }: { readonly onLogin?: () => void }) {
     );
   }
 
+  // 余额不足一条时输入位转虚线，主行动变补额；补额抽屉归议题 16。
+  const composer = quotaInsufficient ? (
+    <QuotaComposer />
+  ) : (
+    <div className="ly-composer">
+      <div className="ly-composer__row">
+        <textarea
+          className="ly-composer__field"
+          id="ly-input"
+          rows={1}
+          maxLength={1000}
+          placeholder={PLACEHOLDER}
+          aria-label="发送"
+          value={draft}
+          onChange={(event) => {
+            setHint(null);
+            setDraft(event.target.value);
+          }}
+        />
+        {streaming ? (
+          <button
+            className="ly-iconbtn ly-iconbtn--stop"
+            type="button"
+            aria-label="停止"
+            onClick={stop}
+          >
+            <StopIcon />
+          </button>
+        ) : (
+          <button
+            className="ly-iconbtn ly-iconbtn--send"
+            type="button"
+            aria-label="发送"
+            onClick={() => {
+              submit();
+            }}
+          >
+            <SendIcon />
+          </button>
+        )}
+      </div>
+      {hint === null ? null : (
+        <p className="ly-composer__hint" role="alert">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+
   return (
     <div className="app">
       <ChatAppBar title={sage?.name ?? '私聊'} />
       {body}
-      {notFound || offline || directory.isError || conversation.isError ? null : (
-        <div className="ly-composer">
-          <div className="ly-composer__row">
-            <textarea
-              className="ly-composer__field"
-              id="ly-input"
-              rows={1}
-              maxLength={1000}
-              placeholder={PLACEHOLDER}
-              aria-label="发送"
-              value={draft}
-              onChange={(event) => {
-                setHint(null);
-                setDraft(event.target.value);
-              }}
-            />
-            {streaming ? (
-              <button
-                className="ly-iconbtn ly-iconbtn--stop"
-                type="button"
-                aria-label="停止"
-                onClick={stop}
-              >
-                <StopIcon />
-              </button>
-            ) : (
-              <button
-                className="ly-iconbtn ly-iconbtn--send"
-                type="button"
-                aria-label="发送"
-                onClick={() => {
-                  submit();
-                }}
-              >
-                <SendIcon />
-              </button>
-            )}
-          </div>
-          {hint === null ? null : (
-            <p className="ly-composer__hint" role="alert">
-              {hint}
-            </p>
-          )}
-        </div>
-      )}
+      {notFound || offline || directory.isError || conversation.isError ? null : composer}
       {guestExhausted ? <GuestExhaustedDialog onLogin={login} /> : null}
+      {quotaExhausted ? (
+        <QuotaDialog
+          kind="single"
+          onClose={() => {
+            setQuotaExhausted(false);
+          }}
+        />
+      ) : null}
       {profileOpen ? (
         <ProfileDialog
           onClose={() => {

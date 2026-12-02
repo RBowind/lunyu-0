@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, type ReactNode } from 'react';
 import { conversationQueryRootKey } from '../../conversation/app/conversation';
 import {
   viewerQueryKey,
@@ -54,6 +54,14 @@ export function useViewer(): Viewer | null {
     retry: false,
   });
   return query.data ?? null;
+}
+
+// 轮末只刷一次余额：按条计费的扣减在轮结束时一次性反映到界面。
+export function useRefreshViewer(): () => Promise<void> {
+  const queryClient = useQueryClient();
+  return useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: viewerQueryKey });
+  }, [queryClient]);
 }
 
 // 登录后先认领登录前游客标识名下的会话，再刷新账户与会话查询。

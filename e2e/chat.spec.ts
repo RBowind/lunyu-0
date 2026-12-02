@@ -66,6 +66,8 @@ test('私聊一轮逐字增长、可停止，首字 p95 不超过 2.5 秒', asyn
     await expect(page.getByRole('button', { name: '发送' })).toBeVisible({ timeout: 30_000 });
     console.log(`第 ${String(run)} 轮首字：${elapsed.toFixed(0)} ms`);
   }
+  // 每条应答计 40 鱼元；三轮后轮末一次性刷到 9,880，流式过程中不跳数。
+  await expect(page.locator('.ly-balance')).toHaveText('9,880鱼元');
 
   await input.fill('再讲一层，为什么先要看清楚问题？');
   await page.getByRole('button', { name: '发送' }).click();

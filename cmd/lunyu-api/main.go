@@ -19,6 +19,7 @@ import (
 	accountapp "lunyu/internal/app/account"
 	app "lunyu/internal/app/catalog"
 	conversationapp "lunyu/internal/app/conversation"
+	walletapp "lunyu/internal/app/wallet"
 	"lunyu/internal/platform/clock"
 	"lunyu/internal/platform/config"
 	"lunyu/internal/platform/database"
@@ -63,6 +64,12 @@ func run() error {
 
 	conversationRepository := postgres.NewConversationRepository(pool)
 	accountRepository := postgres.NewAccountRepository(pool)
+	walletRepository := postgres.NewWalletRepository(pool)
+	billing := walletBilling{
+		affordable: walletapp.NewCheckAffordable(walletRepository),
+		charge:     walletapp.NewChargeAnswer(walletRepository),
+		balance:    walletapp.NewReadBalance(walletRepository),
+	}
 	conversationSages := postgres.NewConversationSageDirectory(pool)
 	guestQuotaRepository := postgres.NewGuestQuotaRepository(pool)
 	guestQuota := conversationapp.NewGuestRoundQuota(guestQuotaRepository, clock.System{})
@@ -77,9 +84,12 @@ func run() error {
 		Open:     conversationapp.NewOpenConversation(conversationRepository, conversationSages, clock.System{}),
 		Messages: conversationapp.NewListMessages(conversationRepository),
 		Rounds: conversationapp.NewStartRound(
-			conversationRepository, conversationSages, accountRepository, generator, generator, clock.System{}, guestQuota,
+			conversationRepository, conversationSages, accountRepository, billing,
+			generator, generator, clock.System{}, guestQuota,
 		),
-		Continue: conversationapp.NewContinueRound(conversationRepository, conversationSages, generator, clock.System{}),
+		Continue: conversationapp.NewContinueRound(
+			conversationRepository, conversationSages, billing, generator, clock.System{},
+		),
 	}
 	accountUseCases := apihandler.AccountUseCases{
 		Ensure:   accountapp.NewEnsureAccount(accountRepository, clock.System{}),
@@ -117,4 +127,32 @@ func run() error {
 		return fmt.Errorf("shutdown http: %w", err)
 	}
 	return nil
+}
+
+// walletBilling 把钱包上下文的用例接到会话上下文的端口上：开轮前判余额、首字时按条计费、轮末读余额。
+type walletBilling struct {
+	affordable *walletapp.CheckAffordable
+	charge     *walletapp.ChargeAnswer
+	balance    *walletapp.ReadBalance
+}
+
+func (b walletBilling) CanAfford(ctx context.Context, accountRef string) (bool, error) {
+	return b.affordable.Execute(ctx, accountRef)
+}
+
+func (b walletBilling) ChargeAnswer(
+	ctx context.Context,
+	accountRef, roundID, messageID string,
+	at time.Time,
+) (bool, error) {
+	result, err := b.charge.Execute(ctx, accountRef, roundID, messageID, at)
+	if err != nil {
+		return false, err
+	}
+	// 已计过费的应答按计费成功处理：流水已经在那里，本次不再扣。
+	return result.Status != walletapp.ChargeInsufficient, nil
+}
+
+func (b walletBilling) Balance(ctx context.Context, accountRef string) (int64, error) {
+	return b.balance.Execute(ctx, accountRef)
 }

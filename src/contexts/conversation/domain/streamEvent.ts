@@ -42,6 +42,8 @@ export type RoundSettledEvent = {
   readonly roundId: string;
   readonly status: 'settled' | 'halted';
   readonly chargedCount: number;
+  // 轮末余额；游客没有余额，留空。
+  readonly balanceFish: number | null;
 };
 
 export type FailureEvent = {

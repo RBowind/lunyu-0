@@ -130,7 +130,7 @@ function deltaEvents(parts: readonly string[]): StreamEvent[] {
 function doneEvents(status: 'done' | 'cut'): StreamEvent[] {
   return [
     { type: 'seat_done', messageId: 'reply-1', status, firstTextAt: '2026-12-02T10:00:00Z' },
-    { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 0 },
+    { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 0, balanceFish: null },
   ];
 }
 
@@ -544,7 +544,7 @@ describe('私聊页', () => {
           status: 'done',
           firstTextAt: '2026-12-02T10:00:00Z',
         },
-        { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 1 },
+        { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 1, balanceFish: 9_960 },
       ],
       delayMs: 10,
       onRound: () => {
@@ -592,7 +592,9 @@ describe('私聊页', () => {
         },
         { type: 'error', code: 'UPSTREAM_FAILED', message: '这一轮没接住，已写的内容都留着。' },
       ],
-      continueEvents: [{ type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 1 }],
+      continueEvents: [
+        { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 1, balanceFish: 9_960 },
+      ],
       delayMs: 10,
       onContinue: (arguments_) => {
         continues.push(arguments_);
@@ -767,5 +769,158 @@ describe('资料浮层', () => {
 
     await screen.findByText('你好。');
     expect(screen.queryByRole('dialog', { name: '补全资料' })).not.toBeInTheDocument();
+  });
+});
+
+
+describe('鱼元余额与按条计费', () => {
+  function badgeText(): string {
+    return document.querySelector('.ly-balance')?.textContent ?? '';
+  }
+
+  function lowBalanceMePort() {
+    return createStaticMePort({
+      authed: true,
+      balanceFish: 20,
+      guestRemaining: null,
+      profileCompleted: true,
+    });
+  }
+
+  it('余额不足一条时输入位转虚线并改成补额，不发请求', async () => {
+    const rounds: StartRoundArguments[] = [];
+    renderChat({
+      mePort: lowBalanceMePort(),
+      onRound: (arguments_) => rounds.push(arguments_),
+    });
+
+    expect(await screen.findByText('鱼元用完了，补额后可以继续')).toBeVisible();
+    const topUp = screen.getByRole('button', { name: '补额' });
+    expect(topUp).toBeVisible();
+    expect(screen.queryByRole('textbox', { name: '发送' })).not.toBeInTheDocument();
+
+    await userEvent.click(topUp);
+
+    expect(rounds).toHaveLength(0);
+  });
+
+  it('流式过程中余额不动，轮末只刷新一次', async () => {
+    let balanceFish = 10_000;
+    const reads: number[] = [];
+    const mePort: MePort = {
+      read() {
+        reads.push(balanceFish);
+        return Promise.resolve({
+          authed: true,
+          balanceFish,
+          guestRemaining: null,
+          profileCompleted: true,
+        });
+      },
+      saveProfile() {
+        return Promise.reject(new Error('不该写资料'));
+      },
+    };
+    let release: (() => void) | null = null;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const port: ConversationPort = {
+      openSingle: () =>
+        Promise.resolve({ conversationId, kind: 'single', seats: null, created: true }),
+      openGroup: () =>
+        Promise.resolve({ conversationId, kind: 'group', seats: null, created: true }),
+      listMessages: () => Promise.resolve(emptyPage()),
+      async *startRound() {
+        yield ackEvent();
+        yield { type: 'delta', messageId: 'reply-1', text: '你' };
+        // 服务端已经扣了一条，但界面要等轮末才刷新。
+        balanceFish = 9_960;
+        await gate;
+        yield {
+          type: 'seat_done',
+          messageId: 'reply-1',
+          status: 'done',
+          firstTextAt: '2026-12-02T10:00:00Z',
+        };
+        yield {
+          type: 'round_settled',
+          roundId: 'r1',
+          status: 'settled',
+          chargedCount: 1,
+          balanceFish: 9_960,
+        };
+      },
+      continueRound(): AsyncIterable<StreamEvent> {
+        throw new Error('不该续写');
+      },
+    };
+    renderApp(['/sages/3'], { conversationPort: port, mePort });
+
+    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(screen.getByText('你')).toBeVisible());
+    expect(badgeText()).toContain('10,000');
+    expect(reads).toHaveLength(1);
+
+    await act(async () => {
+      release?.();
+      await gate;
+    });
+
+    await waitFor(() => expect(badgeText()).toContain('9,960'));
+    expect(reads).toHaveLength(2);
+  });
+
+  it('轮内余额不足时弹说明，收起后输入位转补额', async () => {
+    const mePort = createStaticMePort();
+    renderChat({
+      mePort,
+      events: [
+        ackEvent(),
+        { type: 'seat_done', messageId: 'reply-1', status: 'cut', firstTextAt: null },
+        { type: 'round_settled', roundId: 'r1', status: 'halted', chargedCount: 0, balanceFish: 20 },
+      ],
+      onEmit: (event) => {
+        if (event.type === 'round_settled') {
+          mePort.setViewer({
+            authed: true,
+            balanceFish: 20,
+            guestRemaining: null,
+            profileCompleted: true,
+          });
+        }
+      },
+    });
+
+    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('鱼元余额不足')).toBeVisible();
+    expect(
+      within(dialog).getByText(
+        '这一轮已经停下，上面写出来的内容不会丢。用邀请码或兑换码补额后可以接着聊。',
+      ),
+    ).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: '去补额' })).toBeVisible();
+    expect(screen.queryByText('这一轮没接住，已写的内容都留着。')).not.toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: '我知道了' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '补额' })).toBeVisible();
+  });
+
+  it('另一处先花掉余额时开轮被拒，弹说明且不写断流文案', async () => {
+    renderChat({ roundError: new ConversationError('quota-insufficient', '鱼元余额不足') });
+
+    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('鱼元余额不足')).toBeVisible();
+    expect(screen.queryByText('这一轮没接住，已写的内容都留着。')).not.toBeInTheDocument();
+    expect(screen.queryByText('问一句')).not.toBeInTheDocument();
   });
 });

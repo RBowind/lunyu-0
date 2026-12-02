@@ -29,13 +29,20 @@ type ContinueRoundInput struct {
 type ContinueRound struct {
 	repository Repository
 	sages      SageDirectory
+	billing    Billing
 	generator  Generator
 	clock      Clock
 }
 
-// NewContinueRound 装配续写用例。
-func NewContinueRound(repository Repository, sages SageDirectory, generator Generator, clock Clock) *ContinueRound {
-	return &ContinueRound{repository: repository, sages: sages, generator: generator, clock: clock}
+// NewContinueRound 装配续写用例。billing 只用来在结清时下发余额，续写不再计费。
+func NewContinueRound(
+	repository Repository,
+	sages SageDirectory,
+	billing Billing,
+	generator Generator,
+	clock Clock,
+) *ContinueRound {
+	return &ContinueRound{repository: repository, sages: sages, billing: billing, generator: generator, clock: clock}
 }
 
 // Execute 校验暂停轮与该位应答，续写或结清；失败以事件收尾。
@@ -71,7 +78,7 @@ func (uc *ContinueRound) Execute(ctx context.Context, input ContinueRoundInput, 
 		if err := uc.repository.SettleRound(ctx, round.ID, conversation.RoundSettled, round.ChargedCount, at); err != nil {
 			return err
 		}
-		return sink.RoundSettled(round.ID, conversation.RoundSettled, round.ChargedCount)
+		return sink.RoundSettled(round.ID, conversation.RoundSettled, round.ChargedCount, uc.balanceOf(ctx, item))
 	}
 
 	if input.MessageID == "" {
@@ -110,11 +117,12 @@ func (uc *ContinueRound) Execute(ctx context.Context, input ContinueRoundInput, 
 		uc.cut(ctx, message, round, sink)
 		return nil
 	}
-	return uc.stream(ctx, message, round, sage, sink)
+	return uc.stream(ctx, item, message, round, sage, sink)
 }
 
 func (uc *ContinueRound) stream(
 	ctx context.Context,
+	item conversation.Conversation,
 	message conversation.Message,
 	round conversation.Round,
 	sage SageProfile,
@@ -140,7 +148,7 @@ func (uc *ContinueRound) stream(
 			return nil
 		case delta, ok := <-stream:
 			if !ok {
-				return uc.finish(ctx, message, round, sink)
+				return uc.finish(ctx, item, message, round, sink)
 			}
 			if delta.Err != nil {
 				uc.cut(ctx, message, round, sink)
@@ -165,6 +173,7 @@ func (uc *ContinueRound) stream(
 
 func (uc *ContinueRound) finish(
 	ctx context.Context,
+	item conversation.Conversation,
 	message conversation.Message,
 	round conversation.Round,
 	sink EventSink,
@@ -181,7 +190,7 @@ func (uc *ContinueRound) finish(
 	if err := sink.SeatDone(message.ID, conversation.MessageDone, message.FirstTextAt); err != nil {
 		return nil
 	}
-	return sink.RoundSettled(round.ID, conversation.RoundSettled, round.ChargedCount)
+	return sink.RoundSettled(round.ID, conversation.RoundSettled, round.ChargedCount, uc.balanceOf(ctx, item))
 }
 
 func (uc *ContinueRound) cut(
@@ -195,6 +204,18 @@ func (uc *ContinueRound) cut(
 		return
 	}
 	uc.fail(sink)
+}
+
+// balanceOf 读账号当前余额；游客或读不出来时留空，客户端按未知处理。
+func (uc *ContinueRound) balanceOf(ctx context.Context, item conversation.Conversation) *int64 {
+	if item.OwnerType != conversation.OwnerAccount {
+		return nil
+	}
+	balance, err := uc.billing.Balance(ctx, item.OwnerKey)
+	if err != nil {
+		return nil
+	}
+	return &balance
 }
 
 func (uc *ContinueRound) fail(sink EventSink) {

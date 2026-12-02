@@ -1,9 +1,10 @@
 /* eslint-disable testing-library/no-node-access -- 流式状态按帧采样，没有稳定的可访问查询。 */
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDirectoryPayload } from '../../../test/fixtures/catalog';
+import type { MePort } from '../../account/app/me';
 import { createStaticMePort } from '../../../test/mePort';
 import { renderApp } from '../../../test/renderApp';
 import { server } from '../../../test/server';
@@ -54,7 +55,7 @@ function seatDone(seat: number): StreamEvent {
 }
 
 function settledEvent(): StreamEvent {
-  return { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 0 };
+  return { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 0, balanceFish: null };
 }
 
 type FakeOptions = {
@@ -64,6 +65,8 @@ type FakeOptions = {
   readonly delayMs?: number;
   readonly startError?: ConversationError;
   readonly onRound?: (arguments_: StartRoundArguments) => void;
+  readonly onEmit?: (event: StreamEvent) => void;
+  readonly mePort?: MePort;
 };
 
 function createFakePort(options: FakeOptions): { port: ConversationPort; rounds: () => number } {
@@ -85,6 +88,7 @@ function createFakePort(options: FakeOptions): { port: ConversationPort; rounds:
       for (const event of options.events ?? []) {
         await delay(options.delayMs ?? 0);
         if (arguments_.signal.aborted) return;
+        options.onEmit?.(event);
         yield event;
       }
     },
@@ -97,7 +101,15 @@ function createFakePort(options: FakeOptions): { port: ConversationPort; rounds:
 
 function renderGroup(options: FakeOptions) {
   const fake = createFakePort(options);
-  renderApp(['/group/new'], { conversationPort: fake.port });
+  const appOptions = options.mePort === undefined ? {} : { mePort: options.mePort };
+  renderApp(['/group/new'], { conversationPort: fake.port, ...appOptions });
+  return fake;
+}
+
+function renderExistingGroup(options: FakeOptions) {
+  const fake = createFakePort(options);
+  const appOptions = options.mePort === undefined ? {} : { mePort: options.mePort };
+  renderApp(['/group/group-three'], { conversationPort: fake.port, ...appOptions });
   return fake;
 }
 
@@ -270,5 +282,93 @@ describe('开桌前的资料门槛', () => {
 
     await waitFor(() => expect(fake.rounds()).toBe(1));
     expect(started[0]?.input).toBe(topic);
+  });
+});
+
+describe('鱼元的圆桌', () => {
+  const answered = (): MessagePage =>
+    page([
+      { id: 'user-1', seq: 1, role: 'user', sageId: null, content: topic, status: 'done' },
+      { id: 'm1', seq: 2, role: 'sage', sageId: 3, content: '孔子说', status: 'done' },
+      { id: 'm2', seq: 3, role: 'sage', sageId: 4, content: '老子说', status: 'done' },
+    ]);
+
+  it('余额不足一条时输入位转虚线并改成补额，不开桌', async () => {
+    const { rounds } = renderExistingGroup({
+      conversationId: 'group-three',
+      messages: answered,
+      mePort: createStaticMePort({
+        authed: true,
+        balanceFish: 20,
+        guestRemaining: null,
+        profileCompleted: true,
+      }),
+    });
+
+    expect(await screen.findByText('鱼元用完了，补额后可以继续')).toBeVisible();
+    expect(screen.getByRole('button', { name: '补额' })).toBeVisible();
+    expect(screen.queryByRole('textbox', { name: '追问，或 @ 一位智者' })).not.toBeInTheDocument();
+    expect(rounds()).toBe(0);
+  });
+
+  it('某位首字时余额不足：弹说明浮层，余下座位不再生成', async () => {
+    let balanceFish = 40;
+    let started = false;
+    const mePort: MePort = {
+      read() {
+        return Promise.resolve({
+          authed: true,
+          balanceFish,
+          guestRemaining: null,
+          profileCompleted: true,
+        });
+      },
+      saveProfile() {
+        return Promise.reject(new Error('不该写资料'));
+      },
+    };
+    const { rounds } = renderGroup({
+      conversationId: 'group-quota',
+      messages: () =>
+        started
+          ? page([
+              { id: 'user-1', seq: 1, role: 'user', sageId: null, content: topic, status: 'done' },
+              { id: 'm1', seq: 2, role: 'sage', sageId: 3, content: '孔子说', status: 'done' },
+            ])
+          : emptyPage(),
+      events: [
+        seatsEvent([3, 4, 1]),
+        seatStart(1, 3),
+        seatDelta(1, '孔子说'),
+        seatDone(1),
+        seatStart(2, 4),
+        { type: 'seat_done', messageId: 'm2', status: 'cut', firstTextAt: null },
+        { type: 'round_settled', roundId: 'r1', status: 'halted', chargedCount: 1, balanceFish: 0 },
+      ],
+      onRound: () => {
+        started = true;
+      },
+      onEmit: (event) => {
+        if (event.type === 'round_settled') balanceFish = 0;
+      },
+      mePort,
+    });
+
+    await submitTopic();
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('鱼元余额不足')).toBeVisible();
+    expect(
+      within(dialog).getByText(
+        '这轮到此为止，上面两位说过的话都留着。补额后可以开新的圆桌，或把这局接着开完。',
+      ),
+    ).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: '去补额' })).toBeVisible();
+    expect(screen.queryByText('这一轮没接住，已写的内容都留着。')).not.toBeInTheDocument();
+    expect(rounds()).toBe(1);
+
+    await userEvent.click(within(dialog).getByRole('button', { name: '我知道了' }));
+
+    expect(await screen.findByRole('button', { name: '补额' })).toBeVisible();
   });
 });

@@ -303,7 +303,21 @@ func newConversationAPIWithQuota(
 	matcher app.SeatMatcher,
 	quota app.GuestQuota,
 ) *httptest.Server {
-	return httptest.NewServer(newConversationHandler(store, sages, profiles, generator, matcher, quota))
+	return newConversationAPIWithBilling(store, sages, profiles, generator, matcher, quota, newTestBilling())
+}
+
+func newConversationAPIWithBilling(
+	store *fakeStore,
+	sages app.SageDirectory,
+	profiles app.ProfileGate,
+	generator app.Generator,
+	matcher app.SeatMatcher,
+	quota app.GuestQuota,
+	billing app.Billing,
+) *httptest.Server {
+	return httptest.NewServer(
+		newConversationHandlerWithBilling(store, sages, profiles, generator, matcher, quota, billing),
+	)
 }
 
 func newConversationHandler(
@@ -314,14 +328,27 @@ func newConversationHandler(
 	matcher app.SeatMatcher,
 	quota app.GuestQuota,
 ) http.Handler {
+	return newConversationHandlerWithBilling(store, sages, profiles, generator, matcher, quota, newTestBilling())
+}
+
+func newConversationHandlerWithBilling(
+	store *fakeStore,
+	sages app.SageDirectory,
+	profiles app.ProfileGate,
+	generator app.Generator,
+	matcher app.SeatMatcher,
+	quota app.GuestQuota,
+	billing app.Billing,
+) http.Handler {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	useCases := apihandler.ConversationUseCases{
 		Open:     app.NewOpenConversation(store, sages, fixedClock{}),
 		Messages: app.NewListMessages(store),
 		Rounds: app.NewStartRound(
-			store, sages, profiles, generator, matcher, fixedClock{}, app.NewGuestRoundQuota(quota, fixedClock{}),
+			store, sages, profiles, billing, generator, matcher, fixedClock{},
+			app.NewGuestRoundQuota(quota, fixedClock{}),
 		),
-		Continue: app.NewContinueRound(store, sages, generator, fixedClock{}),
+		Continue: app.NewContinueRound(store, sages, billing, generator, fixedClock{}),
 	}
 	return apihandler.NewServerWithConversations(&fakeLister{}, &fakeReady{}, useCases, logger).Handler()
 }
@@ -329,6 +356,44 @@ func newConversationHandler(
 type fixedClock struct{}
 
 func (fixedClock) Now() time.Time { return time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC) }
+
+// testBilling 按真实余额判够不够一条，用来测开轮前 409 与首字时余额不足。
+type testBilling struct {
+	mu      sync.Mutex
+	balance int64
+}
+
+func newTestBilling() *testBilling {
+	return &testBilling{balance: 10_000}
+}
+
+func (b *testBilling) setBalance(balance int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.balance = balance
+}
+
+func (b *testBilling) CanAfford(_ context.Context, _ string) (bool, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.balance >= 40, nil
+}
+
+func (b *testBilling) ChargeAnswer(_ context.Context, _, _, _ string, _ time.Time) (bool, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.balance < 40 {
+		return false, nil
+	}
+	b.balance -= 40
+	return true, nil
+}
+
+func (b *testBilling) Balance(_ context.Context, _ string) (int64, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.balance, nil
+}
 
 type quotaCall struct {
 	deviceID string
@@ -598,8 +663,8 @@ var _ = Describe("会话接口", func() {
 		Expect(seatDone["firstTextAt"]).NotTo(BeNil())
 		Expect(settled).NotTo(BeNil())
 		Expect(settled["status"]).To(Equal("settled"))
-		Expect(settled["chargedCount"]).To(BeNumerically("==", 0))
-		Expect(settled["balanceFish"]).To(BeNil())
+		Expect(settled["chargedCount"]).To(BeNumerically("==", 1))
+		Expect(settled["balanceFish"]).To(BeNumerically("==", 9_960))
 	})
 
 	It("同一请求重复提交返回 409 ROUND_IN_PROGRESS", func() {
@@ -627,6 +692,40 @@ var _ = Describe("会话接口", func() {
 		defer response.Body.Close()
 
 		Expect(response.StatusCode).To(Equal(http.StatusConflict))
+	})
+
+	It("余额不足一条时开轮返回 409 QUOTA_INSUFFICIENT 且不建轮", func() {
+		billing := newTestBilling()
+		billing.setBalance(20)
+		lowAPI := newConversationAPIWithBilling(store,
+			staticSages{profile: app.SageProfile{ID: 3, Name: "孔子", Persona: "你是孔子。"}},
+			staticProfiles{completed: true},
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}),
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}),
+			&stubGuestQuota{}, billing,
+		)
+		defer lowAPI.Close()
+
+		response, err := postJSON(lowAPI.URL+"/api/v1/conversations/conv-1/rounds",
+			`{"requestId":"req-1","input":"一个人怎样才算想清楚？","trigger":"question"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusConflict))
+		var body struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		}
+		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
+		Expect(body.Code).To(Equal("QUOTA_INSUFFICIENT"))
+		Expect(body.Message).To(Equal("鱼元余额不足"))
+
+		store.mu.Lock()
+		created := len(store.rounds)
+		messages := len(store.messages)
+		store.mu.Unlock()
+		Expect(created).To(BeZero())
+		Expect(messages).To(BeZero())
 	})
 
 	It("资料没填完时开轮返回 403 PROFILE_INCOMPLETE 且不建轮", func() {
@@ -1083,12 +1182,62 @@ var _ = Describe("群聊接口", func() {
 		last := events[len(events)-1]
 		Expect(last.Name).To(Equal("round_settled"))
 		Expect(last.Data["status"]).To(Equal("settled"))
-		Expect(last.Data["chargedCount"]).To(BeNumerically("==", 0))
+		Expect(last.Data["chargedCount"]).To(BeNumerically("==", len(rawSeats)))
+		Expect(last.Data["balanceFish"]).To(BeNumerically("==", 10_000-40*len(rawSeats)))
 
 		store.mu.Lock()
 		stored := store.conversations["conv-group"]
 		store.mu.Unlock()
 		Expect(stored.Seats).To(HaveLen(len(rawSeats)))
+	})
+
+	It("某位首字时余额不足：该位中断、余下座位不再生成、轮 halted 带余额与条数", func() {
+		billing := newTestBilling()
+		billing.setBalance(40)
+		lowAPI := newConversationAPIWithBilling(store, staticSages{online: online},
+			staticProfiles{completed: true},
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}),
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}),
+			&stubGuestQuota{}, billing,
+		)
+		defer lowAPI.Close()
+
+		response, err := postJSON(lowAPI.URL+"/api/v1/conversations/conv-group/rounds",
+			`{"requestId":"req-1","input":"一个人怎样才算真的把一件事想清楚了？"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusOK))
+		events, err := readSSE(response)
+		Expect(err).NotTo(HaveOccurred())
+
+		starts := 0
+		var settled map[string]any
+		for _, event := range events {
+			switch event.Name {
+			case "seat_start":
+				starts++
+			case "round_settled":
+				settled = event.Data
+			}
+		}
+		Expect(starts).To(Equal(2))
+		Expect(settled).NotTo(BeNil())
+		Expect(settled["status"]).To(Equal("halted"))
+		Expect(settled["chargedCount"]).To(BeNumerically("==", 1))
+		Expect(settled["balanceFish"]).To(BeNumerically("==", 0))
+
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		statuses := make([]conversation.RoundStatus, 0, len(store.settled))
+		for _, status := range store.settled {
+			statuses = append(statuses, status)
+		}
+		Expect(statuses).To(ConsistOf(conversation.RoundHalted))
+		Expect(store.charged).To(HaveLen(1))
+		for _, count := range store.charged {
+			Expect(count).To(Equal(1))
+		}
 	})
 
 	It("匹配不到时返回 422 MATCH_EMPTY，且该轮不落库", func() {

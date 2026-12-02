@@ -42,10 +42,12 @@ export function useRoundStream({
   conversationId,
   onSettled,
   onGuestExhausted,
+  onQuotaExhausted,
 }: {
   conversationId: string | undefined;
   onSettled: () => Promise<unknown>;
   onGuestExhausted?: () => void;
+  onQuotaExhausted?: () => void;
 }) {
   const port = useConversationPort();
   const [state, setState] = useState<RoundState>(idleState);
@@ -68,6 +70,8 @@ export function useRoundStream({
       let finalStatus: MessageStatus = 'cut';
       let cut = false;
       let guestExhausted = false;
+      let quotaBlocked = false;
+      let halted = false;
       try {
         for await (const event of port.startRound({
           conversationId,
@@ -96,6 +100,9 @@ export function useRoundStream({
             finalStatus = event.status;
             if (event.status === 'cut') cut = true;
           }
+          if (event.type === 'round_settled' && event.status === 'halted') {
+            halted = true;
+          }
           if (event.type === 'error') {
             cut = true;
             finalStatus = 'cut';
@@ -109,6 +116,8 @@ export function useRoundStream({
       } catch (error) {
         if (error instanceof ConversationError && error.code === 'guest-exhausted') {
           guestExhausted = true;
+        } else if (error instanceof ConversationError && error.code === 'quota-insufficient') {
+          quotaBlocked = true;
         } else {
           if (!isAbortError(error)) {
             setState((current) =>
@@ -128,6 +137,28 @@ export function useRoundStream({
         busyRef.current = false;
         setState(idleState);
         onGuestExhausted?.();
+        return;
+      }
+
+      // 余额不足一条时服务端没有建轮，只在轮末提示补额，不往对话流里写错误。
+      if (quotaBlocked) {
+        await delay(120);
+        await onSettled();
+        controllerRef.current = null;
+        busyRef.current = false;
+        setState(idleState);
+        onQuotaExhausted?.();
+        return;
+      }
+
+      // 首字时余额不足：该位定稿中断、轮已 halted，按轮末一次性收尾，不进暂停态。
+      if (halted) {
+        await delay(120);
+        await onSettled();
+        controllerRef.current = null;
+        busyRef.current = false;
+        setState(idleState);
+        onQuotaExhausted?.();
         return;
       }
 
@@ -162,7 +193,7 @@ export function useRoundStream({
       busyRef.current = false;
       setState(idleState);
     },
-    [conversationId, onGuestExhausted, onSettled, port],
+    [conversationId, onGuestExhausted, onQuotaExhausted, onSettled, port],
   );
 
   const stop = useCallback(() => {

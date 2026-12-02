@@ -18,6 +18,7 @@ var _ = Describe("开一轮私聊", func() {
 		repository *fakeRepository
 		sages      *fakeSages
 		profiles   *fakeProfiles
+		billing    *fakeBilling
 		generator  *fakeGenerator
 		sink       *eventRecorder
 		quota      *fakeGuestQuota
@@ -35,8 +36,9 @@ var _ = Describe("开一轮私聊", func() {
 		generator = &fakeGenerator{chunks: []app.Delta{{Text: "你"}, {Text: "问的是"}, {Text: "什么"}}}
 		sink = &eventRecorder{}
 		quota = &fakeGuestQuota{}
+		billing = newFakeBilling()
 		use = app.NewStartRound(
-			repository, sages, profiles, generator, &fakeMatcher{}, fakeClock{now: testNow},
+			repository, sages, profiles, billing, generator, &fakeMatcher{}, fakeClock{now: testNow},
 			app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
 		)
 		owner = conversation.Owner{Type: conversation.OwnerAccount, Key: "dev:demo"}
@@ -204,7 +206,7 @@ var _ = Describe("开一轮私聊", func() {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		use = app.NewStartRound(
-			repository, sages, profiles, blockingGenerator{}, &fakeMatcher{}, fakeClock{now: testNow},
+			repository, sages, profiles, billing, blockingGenerator{}, &fakeMatcher{}, fakeClock{now: testNow},
 			app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
 		)
 		sink.onDelta = cancel
@@ -231,6 +233,7 @@ var _ = Describe("游客次数闸门", func() {
 		repository *fakeRepository
 		sages      *fakeSages
 		profiles   *fakeProfiles
+		billing    *fakeBilling
 		generator  *fakeGenerator
 		sink       *eventRecorder
 		quota      *fakeGuestQuota
@@ -247,8 +250,9 @@ var _ = Describe("游客次数闸门", func() {
 		generator = &fakeGenerator{chunks: []app.Delta{{Text: "你"}}}
 		sink = &eventRecorder{}
 		quota = &fakeGuestQuota{}
+		billing = newFakeBilling()
 		use = app.NewStartRound(
-			repository, sages, profiles, generator, &fakeMatcher{}, fakeClock{now: testNow},
+			repository, sages, profiles, billing, generator, &fakeMatcher{}, fakeClock{now: testNow},
 			app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
 		)
 		input = app.StartRoundInput{
