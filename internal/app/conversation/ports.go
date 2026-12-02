@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"net/netip"
 	"time"
 
 	"lunyu/internal/domain/conversation"
@@ -59,6 +60,16 @@ type Repository interface {
 	SettleRound(ctx context.Context, roundID string, status conversation.RoundStatus, chargedCount int, at time.Time) error
 	PauseRound(ctx context.Context, roundID string, at time.Time) error
 	ListMessages(ctx context.Context, conversationID string, before *int, limit int) ([]conversation.Message, error)
+}
+
+// GuestQuota 判定并扣减游客免费次数；任一侧用尽时返回 ErrGuestExhausted 且不写入。
+type GuestQuota interface {
+	Consume(ctx context.Context, deviceID string, ip netip.Addr, now time.Time) error
+}
+
+// RoundQuota 是开轮前的次数闸门；账号归属不消耗次数。
+type RoundQuota interface {
+	Consume(ctx context.Context, target conversation.Conversation, ip netip.Addr) error
 }
 
 // EventSink 接收一轮里要送往客户端的事件；方法返回错误表示客户端已经断开。

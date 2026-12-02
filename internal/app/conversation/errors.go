@@ -16,4 +16,6 @@ var (
 	ErrUnsupportedTrigger = errors.New("unsupported trigger")
 	// ErrUnsupportedKind 表示本轮还不支持的会话类型。
 	ErrUnsupportedKind = errors.New("unsupported kind")
+	// ErrGuestExhausted 表示游客设备或出口的免费次数已经用完。
+	ErrGuestExhausted = errors.New("guest exhausted")
 )

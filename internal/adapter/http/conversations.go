@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -149,15 +151,25 @@ func (s *Server) startRound(w http.ResponseWriter, r *http.Request) {
 		trigger = conversation.TriggerQuestion
 	}
 
-	sink := newSSESink(w)
-	err = s.conversations.Rounds.Execute(r.Context(), conversationapp.StartRoundInput{
+	input := conversationapp.StartRoundInput{
 		Owner:          owner,
 		ConversationID: conversationID,
 		RequestID:      body.RequestID,
 		Input:          body.Input,
 		Trigger:        trigger,
 		MentionSageID:  body.MentionSageID,
-	}, sink)
+	}
+	if owner.Type == conversation.OwnerGuest {
+		ip, err := clientIP(r)
+		if err != nil {
+			s.writeConversationError(w, r, conversationapp.ErrInvalidInput)
+			return
+		}
+		input.GuestIP = ip
+	}
+
+	sink := newSSESink(w)
+	err = s.conversations.Rounds.Execute(r.Context(), input, sink)
 	if err == nil {
 		return
 	}
@@ -191,6 +203,35 @@ func ownerFromRequest(r *http.Request) (conversation.Owner, error) {
 	return conversation.Owner{Type: conversation.OwnerGuest, Key: guestID}, nil
 }
 
+// clientIP 取网关注入的出口地址：X-Forwarded-For 第一段、X-Real-IP，最后回退连接地址。
+// 客户端自报的头在这里只当网关透传结果读，不单独采信。
+func clientIP(r *http.Request) (netip.Addr, error) {
+	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+		first, _, _ := strings.Cut(forwarded, ",")
+		if ip, err := parseIP(first); err == nil {
+			return ip, nil
+		}
+	}
+	if real := r.Header.Get("X-Real-IP"); real != "" {
+		if ip, err := parseIP(real); err == nil {
+			return ip, nil
+		}
+	}
+	return parseIP(r.RemoteAddr)
+}
+
+func parseIP(raw string) (netip.Addr, error) {
+	raw = strings.TrimSpace(raw)
+	if host, _, err := net.SplitHostPort(raw); err == nil {
+		raw = host
+	}
+	addr, err := netip.ParseAddr(raw)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	return addr.Unmap(), nil
+}
+
 func positiveIntQuery(r *http.Request, name string) (*int, error) {
 	raw := r.URL.Query().Get(name)
 	if raw == "" {
@@ -221,6 +262,9 @@ func (s *Server) writeConversationError(w http.ResponseWriter, r *http.Request, 
 	case errors.Is(err, conversationapp.ErrConversationNotFound):
 		status = http.StatusNotFound
 		body = errorResponse{Code: "CONVERSATION_NOT_FOUND", Message: "会话不存在"}
+	case errors.Is(err, conversationapp.ErrGuestExhausted):
+		status = http.StatusForbidden
+		body = errorResponse{Code: "GUEST_EXHAUSTED", Message: "免费体验用完了"}
 	case errors.Is(err, conversationapp.ErrRoundInProgress):
 		status = http.StatusConflict
 		body = errorResponse{Code: "ROUND_IN_PROGRESS", Message: "这一轮还在生成"}

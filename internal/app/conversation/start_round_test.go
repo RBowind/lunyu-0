@@ -3,6 +3,7 @@ package conversation_test
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -18,6 +19,7 @@ var _ = Describe("开一轮私聊", func() {
 		sages      *fakeSages
 		generator  *fakeGenerator
 		sink       *eventRecorder
+		quota      *fakeGuestQuota
 		use        *app.StartRound
 		owner      conversation.Owner
 		input      app.StartRoundInput
@@ -30,7 +32,8 @@ var _ = Describe("开一轮私聊", func() {
 		sages = &fakeSages{profile: app.SageProfile{ID: 3, Name: "孔子", Persona: "你是孔子。"}}
 		generator = &fakeGenerator{chunks: []app.Delta{{Text: "你"}, {Text: "问的是"}, {Text: "什么"}}}
 		sink = &eventRecorder{}
-		use = app.NewStartRound(repository, sages, generator, fakeClock{now: testNow})
+		quota = &fakeGuestQuota{}
+		use = app.NewStartRound(repository, sages, generator, fakeClock{now: testNow}, app.NewGuestRoundQuota(quota, fakeClock{now: testNow}))
 		owner = conversation.Owner{Type: conversation.OwnerAccount, Key: "dev:demo"}
 		input = app.StartRoundInput{
 			Owner: owner, ConversationID: "conv-1", RequestID: "req-1",
@@ -166,7 +169,7 @@ var _ = Describe("开一轮私聊", func() {
 	It("使用者停止时按已出正文定稿并暂停，不结清", func() {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		use = app.NewStartRound(repository, sages, blockingGenerator{}, fakeClock{now: testNow})
+		use = app.NewStartRound(repository, sages, blockingGenerator{}, fakeClock{now: testNow}, app.NewGuestRoundQuota(quota, fakeClock{now: testNow}))
 		sink.onDelta = cancel
 
 		Expect(use.Execute(ctx, input, sink)).To(Succeed())
@@ -184,5 +187,133 @@ var _ = Describe("开一轮私聊", func() {
 
 		Expect(repository.speaking).To(HaveLen(1))
 		Expect(*sink.seatDone[0].firstTextAt).To(Equal(testNow))
+	})
+})
+var _ = Describe("游客次数闸门", func() {
+	var (
+		repository *fakeRepository
+		sages      *fakeSages
+		generator  *fakeGenerator
+		sink       *eventRecorder
+		quota      *fakeGuestQuota
+		use        *app.StartRound
+		input      app.StartRoundInput
+	)
+
+	BeforeEach(func() {
+		repository = newFakeRepository()
+		repository.conversation = guestConversation()
+		repository.conversationFound = true
+		sages = &fakeSages{profile: app.SageProfile{ID: 3, Name: "孔子", Persona: "你是孔子。"}}
+		generator = &fakeGenerator{chunks: []app.Delta{{Text: "你"}}}
+		sink = &eventRecorder{}
+		quota = &fakeGuestQuota{}
+		use = app.NewStartRound(repository, sages, generator, fakeClock{now: testNow}, app.NewGuestRoundQuota(quota, fakeClock{now: testNow}))
+		input = app.StartRoundInput{
+			Owner:          conversation.Owner{Type: conversation.OwnerGuest, Key: "device-1"},
+			ConversationID: "conv-1", RequestID: "req-1",
+			Input: "一个人怎样才算想清楚？", Trigger: conversation.TriggerQuestion,
+			GuestIP: netip.MustParseAddr("203.0.113.9"),
+		}
+	})
+
+	It("游客开轮扣一次，带上设备标识、出口地址与业务时间", func() {
+		Expect(use.Execute(context.Background(), input, sink)).To(Succeed())
+
+		Expect(quota.calls).To(HaveLen(1))
+		Expect(quota.calls[0].deviceID).To(Equal("device-1"))
+		Expect(quota.calls[0].ip).To(Equal(netip.MustParseAddr("203.0.113.9")))
+		Expect(quota.calls[0].now).To(Equal(testNow))
+		Expect(repository.createRoundCalls).To(Equal(1))
+	})
+
+	It("账号开轮不碰游客计数", func() {
+		account := singleConversation()
+		repository.conversation = account
+		input.Owner = conversation.Owner{Type: conversation.OwnerAccount, Key: "dev:demo"}
+
+		Expect(use.Execute(context.Background(), input, sink)).To(Succeed())
+
+		Expect(quota.calls).To(BeEmpty())
+		Expect(repository.createRoundCalls).To(Equal(1))
+	})
+
+	It("次数用尽时不建轮也不发事件", func() {
+		quota.err = app.ErrGuestExhausted
+
+		err := use.Execute(context.Background(), input, sink)
+
+		Expect(errors.Is(err, app.ErrGuestExhausted)).To(BeTrue())
+		Expect(repository.createRoundCalls).To(BeZero())
+		Expect(sink.acks).To(BeEmpty())
+		Expect(sink.deltas).To(BeEmpty())
+	})
+
+	It("重复请求先返回 409，不消耗次数", func() {
+		repository.rounds["conv-1|req-1"] = conversation.Round{ID: "round-old"}
+
+		err := use.Execute(context.Background(), input, sink)
+
+		Expect(errors.Is(err, app.ErrRoundInProgress)).To(BeTrue())
+		Expect(quota.calls).To(BeEmpty())
+	})
+
+	It("同会话已有生成中的轮先返回 409，不消耗次数", func() {
+		repository.generating = true
+
+		err := use.Execute(context.Background(), input, sink)
+
+		Expect(errors.Is(err, app.ErrRoundInProgress)).To(BeTrue())
+		Expect(quota.calls).To(BeEmpty())
+	})
+
+	It("出口地址缺失时拒绝且不消耗次数", func() {
+		input.GuestIP = netip.Addr{}
+
+		err := use.Execute(context.Background(), input, sink)
+
+		Expect(errors.Is(err, app.ErrInvalidInput)).To(BeTrue())
+		Expect(quota.calls).To(BeEmpty())
+		Expect(repository.createRoundCalls).To(BeZero())
+	})
+})
+
+var _ = Describe("游客次数与会话类型无关", func() {
+	now := testNow
+
+	It("群聊每开一轮只扣 1 次，与阵容人数无关", func() {
+		quota := &fakeGuestQuota{}
+		gate := app.NewGuestRoundQuota(quota, fakeClock{now: now})
+		sageID := 3
+		group := conversation.Conversation{
+			ID: "conv-group", Kind: conversation.KindGroup,
+			OwnerType: conversation.OwnerGuest, OwnerKey: "device-1",
+			Seats: []int{sageID, 5, 7, 9, 11},
+		}
+
+		Expect(gate.Consume(context.Background(), group, netip.MustParseAddr("203.0.113.9"))).To(Succeed())
+
+		Expect(quota.calls).To(HaveLen(1))
+		Expect(quota.calls[0].deviceID).To(Equal("device-1"))
+		Expect(quota.calls[0].now).To(Equal(now))
+	})
+
+	It("账号会话不扣次数", func() {
+		quota := &fakeGuestQuota{}
+		gate := app.NewGuestRoundQuota(quota, fakeClock{now: now})
+
+		Expect(gate.Consume(context.Background(), singleConversation(), netip.MustParseAddr("203.0.113.9"))).To(Succeed())
+
+		Expect(quota.calls).To(BeEmpty())
+	})
+
+	It("出口地址无效时拒绝且不扣次数", func() {
+		quota := &fakeGuestQuota{}
+		gate := app.NewGuestRoundQuota(quota, fakeClock{now: now})
+
+		err := gate.Consume(context.Background(), guestConversation(), netip.Addr{})
+
+		Expect(errors.Is(err, app.ErrInvalidInput)).To(BeTrue())
+		Expect(quota.calls).To(BeEmpty())
 	})
 })

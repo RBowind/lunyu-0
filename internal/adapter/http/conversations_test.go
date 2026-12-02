@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -198,19 +199,42 @@ func (s staticSages) OnlineSage(_ context.Context, _ int) (app.SageProfile, erro
 }
 
 func newConversationAPI(store *fakeStore, sages app.SageDirectory, generator app.Generator) *httptest.Server {
+	return newConversationAPIWithQuota(store, sages, generator, &stubGuestQuota{})
+}
+
+func newConversationAPIWithQuota(store *fakeStore, sages app.SageDirectory, generator app.Generator, quota app.GuestQuota) *httptest.Server {
+	return httptest.NewServer(newConversationHandler(store, sages, generator, quota))
+}
+
+func newConversationHandler(store *fakeStore, sages app.SageDirectory, generator app.Generator, quota app.GuestQuota) http.Handler {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	useCases := apihandler.ConversationUseCases{
 		Open:     app.NewOpenConversation(store, sages, fixedClock{}),
 		Messages: app.NewListMessages(store),
-		Rounds:   app.NewStartRound(store, sages, generator, fixedClock{}),
+		Rounds:   app.NewStartRound(store, sages, generator, fixedClock{}, app.NewGuestRoundQuota(quota, fixedClock{})),
 	}
-	handler := apihandler.NewServerWithConversations(&fakeLister{}, &fakeReady{}, useCases, logger).Handler()
-	return httptest.NewServer(handler)
+	return apihandler.NewServerWithConversations(&fakeLister{}, &fakeReady{}, useCases, logger).Handler()
 }
 
 type fixedClock struct{}
 
 func (fixedClock) Now() time.Time { return time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC) }
+
+type quotaCall struct {
+	deviceID string
+	ip       netip.Addr
+	now      time.Time
+}
+
+type stubGuestQuota struct {
+	calls []quotaCall
+	err   error
+}
+
+func (s *stubGuestQuota) Consume(_ context.Context, deviceID string, ip netip.Addr, now time.Time) error {
+	s.calls = append(s.calls, quotaCall{deviceID: deviceID, ip: ip, now: now})
+	return s.err
+}
 
 func singleRow() conversation.Conversation {
 	sageID := 3
@@ -219,6 +243,14 @@ func singleRow() conversation.Conversation {
 		OwnerType: conversation.OwnerAccount, OwnerKey: "demo",
 		SageID: &sageID,
 	}
+}
+
+func guestRow(deviceID string) conversation.Conversation {
+	item := singleRow()
+	item.ID = "conv-guest"
+	item.OwnerType = conversation.OwnerGuest
+	item.OwnerKey = deviceID
+	return item
 }
 
 func postJSON(url, body string, headers map[string]string) (*http.Response, error) {
@@ -539,5 +571,114 @@ var _ = Describe("会话接口", func() {
 		store.mu.Unlock()
 		Expect(reply.Content).NotTo(BeEmpty())
 		Expect(status).To(Equal(conversation.MessageCut))
+	})
+})
+var _ = Describe("游客次数接口", func() {
+	var (
+		store *fakeStore
+		quota *stubGuestQuota
+		api   *httptest.Server
+	)
+
+	accountHeaders := map[string]string{"Authorization": "Bearer dev:demo"}
+
+	BeforeEach(func() {
+		store = newFakeStore()
+		store.conversations["conv-1"] = singleRow()
+		store.conversations["conv-guest"] = guestRow("device-1")
+		quota = &stubGuestQuota{}
+		api = newConversationAPIWithQuota(store,
+			staticSages{profile: app.SageProfile{ID: 3, Name: "孔子", Persona: "你是孔子。"}},
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}),
+			quota,
+		)
+	})
+
+	AfterEach(func() {
+		api.Close()
+	})
+
+	It("按网关注入的出口地址扣一次游客次数", func() {
+		response, err := postJSON(api.URL+"/api/v1/conversations/conv-guest/rounds",
+			`{"requestId":"req-1","input":"一个人怎样才算想清楚？"}`,
+			map[string]string{"X-Guest-Id": "device-1", "X-Forwarded-For": "203.0.113.9, 10.0.0.1"})
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusOK))
+		events, err := readSSE(response)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(events[0].Name).To(Equal("ack"))
+		Expect(quota.calls).To(HaveLen(1))
+		Expect(quota.calls[0].deviceID).To(Equal("device-1"))
+		Expect(quota.calls[0].ip).To(Equal(netip.MustParseAddr("203.0.113.9")))
+		Expect(quota.calls[0].now).To(Equal(fixedClock{}.Now()))
+	})
+
+	It("没有 X-Forwarded-For 时用 X-Real-IP", func() {
+		response, err := postJSON(api.URL+"/api/v1/conversations/conv-guest/rounds",
+			`{"requestId":"req-2","input":"出口用真实地址"}`,
+			map[string]string{"X-Guest-Id": "device-1", "X-Real-IP": "198.51.100.7"})
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+		_, err = readSSE(response)
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(quota.calls).To(HaveLen(1))
+		Expect(quota.calls[0].ip).To(Equal(netip.MustParseAddr("198.51.100.7")))
+	})
+
+	It("游客次数用尽返回 403 GUEST_EXHAUSTED 且不建轮", func() {
+		quota.err = app.ErrGuestExhausted
+
+		response, err := postJSON(api.URL+"/api/v1/conversations/conv-guest/rounds",
+			`{"requestId":"req-3","input":"第四问"}`,
+			map[string]string{"X-Guest-Id": "device-1"})
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusForbidden))
+		var body struct {
+			Code string `json:"code"`
+		}
+		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
+		Expect(body.Code).To(Equal("GUEST_EXHAUSTED"))
+		store.mu.Lock()
+		rounds := len(store.rounds)
+		store.mu.Unlock()
+		Expect(rounds).To(BeZero())
+	})
+
+	It("账号请求不走游客计数", func() {
+		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
+			`{"requestId":"req-4","input":"账号问一句"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+		_, err = readSSE(response)
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(quota.calls).To(BeEmpty())
+	})
+
+	It("没有可用出口地址时拒绝且不建轮", func() {
+		handler := newConversationHandler(store,
+			staticSages{profile: app.SageProfile{ID: 3, Name: "孔子"}},
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}), quota)
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/conversations/conv-guest/rounds",
+			strings.NewReader(`{"requestId":"req-5","input":"没有出口地址"}`))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("X-Guest-Id", "device-1")
+		request.Header.Set("X-Forwarded-For", "not-an-ip")
+		request.RemoteAddr = ""
+		recorder := httptest.NewRecorder()
+
+		handler.ServeHTTP(recorder, request)
+
+		Expect(recorder.Code).To(Equal(http.StatusBadRequest))
+		Expect(quota.calls).To(BeEmpty())
+		store.mu.Lock()
+		rounds := len(store.rounds)
+		store.mu.Unlock()
+		Expect(rounds).To(BeZero())
 	})
 })

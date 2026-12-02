@@ -2,6 +2,7 @@ package conversation_test
 
 import (
 	"context"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -184,6 +185,22 @@ type fakeClock struct{ now time.Time }
 
 func (f fakeClock) Now() time.Time { return f.now }
 
+type guestQuotaCall struct {
+	deviceID string
+	ip       netip.Addr
+	now      time.Time
+}
+
+type fakeGuestQuota struct {
+	calls []guestQuotaCall
+	err   error
+}
+
+func (f *fakeGuestQuota) Consume(_ context.Context, deviceID string, ip netip.Addr, now time.Time) error {
+	f.calls = append(f.calls, guestQuotaCall{deviceID: deviceID, ip: ip, now: now})
+	return f.err
+}
+
 type eventRecorder struct {
 	acks     []ackCall
 	deltas   []string
@@ -253,4 +270,11 @@ func singleConversation() conversation.Conversation {
 		OwnerType: conversation.OwnerAccount, OwnerKey: "dev:demo",
 		SageID: &sageID, CreatedAt: testNow, LastActivityAt: testNow,
 	}
+}
+
+func guestConversation() conversation.Conversation {
+	item := singleConversation()
+	item.OwnerType = conversation.OwnerGuest
+	item.OwnerKey = "device-1"
+	return item
 }
