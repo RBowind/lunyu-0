@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/netip"
 	"sort"
+	"sync"
 	"testing"
 	"time"
 
@@ -43,6 +44,10 @@ type fakeRepository struct {
 	pausedCharged     []int
 	reopened          []string
 	halted            []string
+	reclaims          []reclaimCall
+	touchMu           sync.Mutex
+	touches           []string
+	guestClaims       []*app.GuestQuotaClaim
 	speaking          map[string]time.Time
 	groupRoundCalls   int
 	createdGroupSeats [][]int
@@ -55,6 +60,12 @@ type fakeRepository struct {
 type listCall struct {
 	before *int
 	limit  int
+}
+
+type reclaimCall struct {
+	conversationID string
+	staleBefore    time.Time
+	at             time.Time
 }
 
 type settledCall struct {
@@ -112,8 +123,9 @@ func (f *fakeRepository) HasGeneratingRound(_ context.Context, _ string) (bool, 
 	return f.generating, nil
 }
 
-func (f *fakeRepository) CreateRound(_ context.Context, round conversation.Round, user, reply conversation.Message) (conversation.Round, conversation.Message, conversation.Message, error) {
+func (f *fakeRepository) CreateRound(_ context.Context, round conversation.Round, user, reply conversation.Message, claim *app.GuestQuotaClaim) (conversation.Round, conversation.Message, conversation.Message, error) {
 	f.createRoundCalls++
+	f.guestClaims = append(f.guestClaims, claim)
 	if f.createRoundErr != nil {
 		return conversation.Round{}, conversation.Message{}, conversation.Message{}, f.createRoundErr
 	}
@@ -128,8 +140,9 @@ func (f *fakeRepository) CreateRound(_ context.Context, round conversation.Round
 	return round, user, reply, nil
 }
 
-func (f *fakeRepository) CreateGroupRound(_ context.Context, round conversation.Round, user conversation.Message, replies []conversation.Message, seats []int) (conversation.Round, conversation.Message, []conversation.Message, error) {
+func (f *fakeRepository) CreateGroupRound(_ context.Context, round conversation.Round, user conversation.Message, replies []conversation.Message, seats []int, claim *app.GuestQuotaClaim) (conversation.Round, conversation.Message, []conversation.Message, error) {
 	f.groupRoundCalls++
+	f.guestClaims = append(f.guestClaims, claim)
 	if f.createRoundErr != nil {
 		return conversation.Round{}, conversation.Message{}, nil, f.createRoundErr
 	}
@@ -199,22 +212,48 @@ func (f *fakeRepository) ReopenRound(_ context.Context, roundID string, _ time.T
 	return nil
 }
 
-func (f *fakeRepository) HaltPausedRounds(_ context.Context, conversationID string, _ time.Time) error {
+func (f *fakeRepository) ReclaimStaleRounds(
+	_ context.Context, conversationID string, staleBefore, at time.Time,
+) error {
+	f.reclaims = append(f.reclaims, reclaimCall{conversationID: conversationID, staleBefore: staleBefore, at: at})
 	for id, item := range f.roundStates {
-		if item.ConversationID == conversationID && item.Status == conversation.RoundPaused {
-			item.Status = conversation.RoundHalted
-			f.roundStates[id] = item
-			f.halted = append(f.halted, id)
-			for messageID, message := range f.storedMessages {
-				if message.RoundID == id &&
-					(message.Status == conversation.MessageThinking || message.Status == conversation.MessageSpeaking) {
-					message.Status = conversation.MessageCut
-					f.storedMessages[messageID] = message
-				}
+		if item.ConversationID != conversationID {
+			continue
+		}
+		stale := item.Status == conversation.RoundGenerating && item.UpdatedAt.Before(staleBefore)
+		if item.Status != conversation.RoundPaused && !stale {
+			continue
+		}
+		item.Status = conversation.RoundHalted
+		item.SettledAt = &at
+		f.roundStates[id] = item
+		f.halted = append(f.halted, id)
+		if stale {
+			f.generating = false
+		}
+		for messageID, message := range f.storedMessages {
+			if message.RoundID == id &&
+				(message.Status == conversation.MessageThinking || message.Status == conversation.MessageSpeaking) {
+				message.Status = conversation.MessageCut
+				f.storedMessages[messageID] = message
 			}
 		}
 	}
 	return nil
+}
+
+func (f *fakeRepository) TouchRound(_ context.Context, roundID string, _ time.Time) error {
+	f.touchMu.Lock()
+	defer f.touchMu.Unlock()
+	f.touches = append(f.touches, roundID)
+	return nil
+}
+
+// touchCount 读心跳次数；心跳来自独立 goroutine，读侧也要加锁。
+func (f *fakeRepository) touchCount() int {
+	f.touchMu.Lock()
+	defer f.touchMu.Unlock()
+	return len(f.touches)
 }
 
 func (f *fakeRepository) ListRoundMessages(_ context.Context, roundID string) ([]conversation.Message, error) {
@@ -365,9 +404,14 @@ type fakeGuestQuota struct {
 	err   error
 }
 
-func (f *fakeGuestQuota) Consume(_ context.Context, deviceID string, ip netip.Addr, now time.Time) error {
+func (f *fakeGuestQuota) Claim(
+	_ context.Context, deviceID string, ip netip.Addr, now time.Time,
+) (*app.GuestQuotaClaim, error) {
 	f.calls = append(f.calls, guestQuotaCall{deviceID: deviceID, ip: ip, now: now})
-	return f.err
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &app.GuestQuotaClaim{DeviceID: deviceID, IP: ip, At: now}, nil
 }
 
 type eventRecorder struct {
@@ -376,6 +420,7 @@ type eventRecorder struct {
 	seatStarts []seatStartCall
 	deltas     []string
 	seatDone   []seatDoneCall
+	paused     []pausedCall
 	settled    []settledEvent
 	failures   []failureCall
 	seats      [][]app.SeatAssignment
@@ -399,6 +444,11 @@ type seatDoneCall struct {
 	messageID   string
 	status      conversation.MessageStatus
 	firstTextAt *time.Time
+}
+
+type pausedCall struct {
+	roundID   string
+	messageID string
 }
 
 type settledEvent struct {
@@ -498,6 +548,12 @@ func (e *eventRecorder) Delta(_ string, text string) error {
 func (e *eventRecorder) SeatDone(messageID string, status conversation.MessageStatus, firstTextAt *time.Time) error {
 	e.seatDone = append(e.seatDone, seatDoneCall{messageID: messageID, status: status, firstTextAt: firstTextAt})
 	e.sequence = append(e.sequence, "seat_done")
+	return nil
+}
+
+func (e *eventRecorder) RoundPaused(roundID, messageID string) error {
+	e.paused = append(e.paused, pausedCall{roundID: roundID, messageID: messageID})
+	e.sequence = append(e.sequence, "round_paused")
 	return nil
 }
 

@@ -40,6 +40,7 @@ var _ = Describe("开一轮私聊", func() {
 		use = app.NewStartRound(
 			repository, sages, profiles, billing, generator, &fakeMatcher{}, fakeClock{now: testNow},
 			app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
+			app.StreamConfig{},
 		)
 		owner = conversation.Owner{Type: conversation.OwnerAccount, Key: "dev:demo"}
 		input = app.StartRoundInput{
@@ -178,6 +179,10 @@ var _ = Describe("开一轮私聊", func() {
 		replyID := repository.createdReplies[0].ID
 		Expect(repository.finalized[replyID]).To(Equal(conversation.MessageCut))
 		Expect(repository.paused).To(ContainElement(repository.createdRounds[0].ID))
+		// 暂停以 round_paused 事件声明，客户端不再靠 seat_done 猜。
+		Expect(sink.paused).To(HaveLen(1))
+		Expect(sink.paused[0].roundID).To(Equal(repository.createdRounds[0].ID))
+		Expect(sink.paused[0].messageID).To(Equal(replyID))
 	})
 
 	It("上游直接失败时同样定稿为中断并暂停", func() {
@@ -208,6 +213,7 @@ var _ = Describe("开一轮私聊", func() {
 		use = app.NewStartRound(
 			repository, sages, profiles, billing, blockingGenerator{}, &fakeMatcher{}, fakeClock{now: testNow},
 			app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
+			app.StreamConfig{},
 		)
 		sink.onDelta = cancel
 
@@ -254,6 +260,7 @@ var _ = Describe("游客次数闸门", func() {
 		use = app.NewStartRound(
 			repository, sages, profiles, billing, generator, &fakeMatcher{}, fakeClock{now: testNow},
 			app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
+			app.StreamConfig{},
 		)
 		input = app.StartRoundInput{
 			Owner:          conversation.Owner{Type: conversation.OwnerGuest, Key: "device-1"},
@@ -337,8 +344,12 @@ var _ = Describe("游客次数与会话类型无关", func() {
 			Seats: []int{sageID, 5, 7, 9, 11},
 		}
 
-		Expect(gate.Consume(context.Background(), group, netip.MustParseAddr("203.0.113.9"))).To(Succeed())
+		claim, err := gate.Claim(context.Background(), group, netip.MustParseAddr("203.0.113.9"))
 
+		Expect(err).NotTo(HaveOccurred())
+		Expect(claim).NotTo(BeNil())
+		Expect(claim.DeviceID).To(Equal("device-1"))
+		Expect(claim.At).To(Equal(now))
 		Expect(quota.calls).To(HaveLen(1))
 		Expect(quota.calls[0].deviceID).To(Equal("device-1"))
 		Expect(quota.calls[0].now).To(Equal(now))
@@ -348,8 +359,10 @@ var _ = Describe("游客次数与会话类型无关", func() {
 		quota := &fakeGuestQuota{}
 		gate := app.NewGuestRoundQuota(quota, fakeClock{now: now})
 
-		Expect(gate.Consume(context.Background(), singleConversation(), netip.MustParseAddr("203.0.113.9"))).To(Succeed())
+		claim, err := gate.Claim(context.Background(), singleConversation(), netip.MustParseAddr("203.0.113.9"))
 
+		Expect(err).NotTo(HaveOccurred())
+		Expect(claim).To(BeNil())
 		Expect(quota.calls).To(BeEmpty())
 	})
 
@@ -357,9 +370,10 @@ var _ = Describe("游客次数与会话类型无关", func() {
 		quota := &fakeGuestQuota{}
 		gate := app.NewGuestRoundQuota(quota, fakeClock{now: now})
 
-		err := gate.Consume(context.Background(), guestConversation(), netip.Addr{})
+		claim, err := gate.Claim(context.Background(), guestConversation(), netip.Addr{})
 
 		Expect(errors.Is(err, app.ErrInvalidInput)).To(BeTrue())
+		Expect(claim).To(BeNil())
 		Expect(quota.calls).To(BeEmpty())
 	})
 })

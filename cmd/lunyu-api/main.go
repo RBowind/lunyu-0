@@ -80,15 +80,20 @@ func run() error {
 		Empty:           cfg.LLM.Empty,
 		MatchEmpty:      cfg.LLM.MatchEmpty,
 	})
+	streamConfig := conversationapp.StreamConfig{
+		Logger:            logger,
+		FirstTokenTimeout: cfg.LLM.FirstTokenTimeout,
+		TotalTimeout:      cfg.LLM.TotalTimeout,
+	}
 	conversationUseCases := apihandler.ConversationUseCases{
 		Open:     conversationapp.NewOpenConversation(conversationRepository, conversationSages, clock.System{}),
 		Messages: conversationapp.NewListMessages(conversationRepository),
 		Rounds: conversationapp.NewStartRound(
 			conversationRepository, conversationSages, accountRepository, billing,
-			generator, generator, clock.System{}, guestQuota,
+			generator, generator, clock.System{}, guestQuota, streamConfig,
 		),
 		Continue: conversationapp.NewContinueRound(
-			conversationRepository, conversationSages, billing, generator, clock.System{},
+			conversationRepository, conversationSages, billing, generator, clock.System{}, streamConfig,
 		),
 	}
 	ensureAccount := accountapp.NewEnsureAccount(accountRepository, clock.System{})

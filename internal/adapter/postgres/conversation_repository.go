@@ -167,7 +167,8 @@ func (r *ConversationRepository) HasGeneratingRound(ctx context.Context, convers
 }
 
 // CreateRound 在同一事务里写入本轮、使用者消息与应答占位行，并回填会话内序号。
-func (r *ConversationRepository) CreateRound(ctx context.Context, round conversation.Round, user, reply conversation.Message) (conversation.Round, conversation.Message, conversation.Message, error) {
+// claim 非空时游客次数的判定与扣减也写在这条事务里，建轮失败不会白扣次数。
+func (r *ConversationRepository) CreateRound(ctx context.Context, round conversation.Round, user, reply conversation.Message, claim *app.GuestQuotaClaim) (conversation.Round, conversation.Message, conversation.Message, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return conversation.Round{}, conversation.Message{}, conversation.Message{}, fmt.Errorf("begin round: %w", err)
@@ -185,6 +186,9 @@ func (r *ConversationRepository) CreateRound(ctx context.Context, round conversa
 		round.UserInput, string(round.Status), round.ChargedCount, round.CreatedAt, round.UpdatedAt, round.SettledAt,
 	); err != nil {
 		return conversation.Round{}, conversation.Message{}, conversation.Message{}, conflictOrWrap("insert round", err)
+	}
+	if err := consumeGuestQuota(ctx, tx, claim); err != nil {
+		return conversation.Round{}, conversation.Message{}, conversation.Message{}, err
 	}
 
 	if err := tx.QueryRow(ctx,
@@ -218,7 +222,8 @@ func (r *ConversationRepository) CreateRound(ctx context.Context, round conversa
 }
 
 // CreateGroupRound 在同一事务里定下阵容、写入本轮、使用者消息与每位一行的应答占位。
-func (r *ConversationRepository) CreateGroupRound(ctx context.Context, round conversation.Round, user conversation.Message, replies []conversation.Message, seats []int) (conversation.Round, conversation.Message, []conversation.Message, error) {
+// claim 非空时游客次数的判定与扣减也写在这条事务里，建轮失败不会白扣次数。
+func (r *ConversationRepository) CreateGroupRound(ctx context.Context, round conversation.Round, user conversation.Message, replies []conversation.Message, seats []int, claim *app.GuestQuotaClaim) (conversation.Round, conversation.Message, []conversation.Message, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return conversation.Round{}, conversation.Message{}, nil, fmt.Errorf("begin group round: %w", err)
@@ -243,6 +248,9 @@ func (r *ConversationRepository) CreateGroupRound(ctx context.Context, round con
 		round.UserInput, string(round.Status), round.ChargedCount, round.CreatedAt, round.UpdatedAt, round.SettledAt,
 	); err != nil {
 		return conversation.Round{}, conversation.Message{}, nil, conflictOrWrap("insert round", err)
+	}
+	if err := consumeGuestQuota(ctx, tx, claim); err != nil {
+		return conversation.Round{}, conversation.Message{}, nil, err
 	}
 
 	if err := tx.QueryRow(ctx,
@@ -351,54 +359,77 @@ func (r *ConversationRepository) FinalizeMessage(ctx context.Context, messageID 
 	return nil
 }
 
-// SettleRound 结清一轮。
-func (r *ConversationRepository) SettleRound(ctx context.Context, roundID string, status conversation.RoundStatus, chargedCount int, at time.Time) error {
-	_, err := r.pool.Exec(ctx,
-		"update rounds set status = $2, charged_count = $3, settled_at = $4, updated_at = $4 where id = $1",
-		roundID, string(status), chargedCount, at,
+// SettleRound 结清一轮，charged_count 按该轮计费流水条数回填，不信任内存计数。
+// 只接受生成中或暂停中的轮：暂停轮的单聊「就这样吧」直接结清。状态已迁移过时返回 ErrRoundStateConflict。
+func (r *ConversationRepository) SettleRound(ctx context.Context, roundID string, status conversation.RoundStatus, _ int, at time.Time) error {
+	result, err := r.pool.Exec(ctx,
+		"update rounds set status = $2, settled_at = $3, updated_at = $3, "+
+			"charged_count = (select count(*) from ledger_entries "+
+			"where kind = 'charge' and ref_type = 'round' and ref_id = rounds.id::text) "+
+			"where id = $1 and status in ('generating', 'paused')",
+		roundID, string(status), at,
 	)
 	if err != nil {
 		return fmt.Errorf("settle round: %w", err)
 	}
+	if result.RowsAffected() == 0 {
+		return app.ErrRoundStateConflict
+	}
 	return nil
 }
 
-// PauseRound 把一轮停在暂停态并记下已经计费的条数，等待使用者选择。
+// PauseRound 把生成中的一轮停在暂停态并记下已经计费的条数，等待使用者选择。
+// 状态已迁移过时返回 ErrRoundStateConflict，迟到的收尾写不回暂停态。
 func (r *ConversationRepository) PauseRound(ctx context.Context, roundID string, chargedCount int, at time.Time) error {
-	_, err := r.pool.Exec(ctx,
-		"update rounds set status = 'paused', charged_count = $2, updated_at = $3 where id = $1",
+	result, err := r.pool.Exec(ctx,
+		"update rounds set status = 'paused', charged_count = $2, updated_at = $3 "+
+			"where id = $1 and status = 'generating'",
 		roundID, chargedCount, at,
 	)
 	if err != nil {
 		return fmt.Errorf("pause round: %w", err)
 	}
+	if result.RowsAffected() == 0 {
+		return app.ErrRoundStateConflict
+	}
 	return nil
 }
 
-// HaltPausedRounds 把会话里暂停的轮提前终止，已写正文保留；没轮到与正在写的占位定稿为中断。
-func (r *ConversationRepository) HaltPausedRounds(ctx context.Context, conversationID string, at time.Time) error {
+// ReclaimStaleRounds 把会话里暂停的轮与超时仍在生成中的轮一并提前终止，已写正文保留；
+// 没轮到与正在写的应答定稿为中断。残留判定取 updated_at：生成期间的定时刷新让它区分在途与残留。
+func (r *ConversationRepository) ReclaimStaleRounds(ctx context.Context, conversationID string, staleBefore, at time.Time) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("begin halt paused rounds: %w", err)
+		return fmt.Errorf("begin reclaim rounds: %w", err)
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
+	const stale = "conversation_id = $1 and (status = 'paused' or (status = 'generating' and updated_at < $2))"
 	if _, err := tx.Exec(ctx,
 		"update messages set status = 'cut' where status in ('thinking', 'speaking') and round_id in ("+
-			"select id from rounds where conversation_id = $1 and status = 'paused')",
-		conversationID,
+			"select id from rounds where "+stale+")",
+		conversationID, staleBefore,
 	); err != nil {
 		return fmt.Errorf("cut unfinished messages: %w", err)
 	}
 	if _, err := tx.Exec(ctx,
-		"update rounds set status = 'halted', settled_at = $2, updated_at = $2 "+
-			"where conversation_id = $1 and status = 'paused'",
-		conversationID, at,
+		"update rounds set status = 'halted', settled_at = $3, updated_at = $3 where "+stale,
+		conversationID, staleBefore, at,
 	); err != nil {
-		return fmt.Errorf("halt paused rounds: %w", err)
+		return fmt.Errorf("reclaim rounds: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit halt paused rounds: %w", err)
+		return fmt.Errorf("commit reclaim rounds: %w", err)
+	}
+	return nil
+}
+
+// TouchRound 刷新生成中的轮的 updated_at，供残留判定使用；已不在生成中时不做任何事。
+func (r *ConversationRepository) TouchRound(ctx context.Context, roundID string, at time.Time) error {
+	if _, err := r.pool.Exec(ctx,
+		"update rounds set updated_at = $2 where id = $1 and status = 'generating'", roundID, at,
+	); err != nil {
+		return fmt.Errorf("touch round: %w", err)
 	}
 	return nil
 }

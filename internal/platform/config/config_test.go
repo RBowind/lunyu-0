@@ -36,6 +36,36 @@ func TestLoadFakeModelDefaults(t *testing.T) {
 	if cfg.LLM.MatchEmpty {
 		t.Fatal("match empty = true, want false")
 	}
+	if cfg.LLM.FirstTokenTimeout != 30*time.Second {
+		t.Fatalf("first token timeout = %s, want 30s", cfg.LLM.FirstTokenTimeout)
+	}
+	if cfg.LLM.TotalTimeout != 180*time.Second {
+		t.Fatalf("total timeout = %s, want 180s", cfg.LLM.TotalTimeout)
+	}
+}
+
+func TestLoadReadsStreamTimeouts(t *testing.T) {
+	setRequired(t)
+	t.Setenv("LUNYU_LLM_FIRST_TOKEN_TIMEOUT", "2s")
+	t.Setenv("LUNYU_LLM_TOTAL_TIMEOUT", "45s")
+
+	cfg, err := config.Load()
+
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.LLM.FirstTokenTimeout != 2*time.Second || cfg.LLM.TotalTimeout != 45*time.Second {
+		t.Fatalf("unexpected stream timeouts: %+v", cfg.LLM)
+	}
+}
+
+func TestLoadRejectsNonPositiveStreamTimeout(t *testing.T) {
+	setRequired(t)
+	t.Setenv("LUNYU_LLM_FIRST_TOKEN_TIMEOUT", "0s")
+
+	if _, err := config.Load(); err == nil {
+		t.Fatal("want an error for a non-positive first token timeout")
+	}
 }
 
 func TestLoadReadsFakeModelSwitches(t *testing.T) {

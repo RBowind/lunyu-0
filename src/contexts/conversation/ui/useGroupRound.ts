@@ -199,6 +199,11 @@ export function useGroupRound({
             lastMessageId = event.messageId;
             if (event.status === 'cut') cutMessageId = event.messageId;
           }
+          if (event.type === 'round_paused') {
+            // 暂停由事件声明：停在这一位，流结束后进暂停态。
+            roundId = event.roundId;
+            cutMessageId = event.messageId;
+          }
           if (event.type === 'round_settled') {
             settled = true;
             if (event.status === 'halted') halted = true;
@@ -292,6 +297,7 @@ export function useGroupRound({
             lastMessageId = event.messageId;
             if (event.status === 'cut') cutMessageId = event.messageId;
           }
+          if (event.type === 'round_paused') cutMessageId = event.messageId;
           if (event.type === 'round_settled') settled = true;
           if (event.type === 'error') {
             failure = { code: event.code, message: event.message, topic: state.topic };

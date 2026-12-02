@@ -34,6 +34,7 @@ type ContinueRound struct {
 	billing    Billing
 	generator  Generator
 	clock      Clock
+	config     StreamConfig
 	runner     *seatStream
 }
 
@@ -44,10 +45,12 @@ func NewContinueRound(
 	billing Billing,
 	generator Generator,
 	clock Clock,
+	config StreamConfig,
 ) *ContinueRound {
 	return &ContinueRound{
 		repository: repository, sages: sages, billing: billing, generator: generator, clock: clock,
-		runner: newSeatStream(repository, billing, generator, clock),
+		config: config,
+		runner: newSeatStream(repository, billing, generator, clock, config),
 	}
 }
 
@@ -305,8 +308,22 @@ func (uc *ContinueRound) continueSeat(
 	upstreamCtx, cancelUpstream := context.WithCancel(ctx)
 	defer cancelUpstream()
 
+	stopHeartbeat := uc.runner.startHeartbeat(ctx, round.ID)
+	defer stopHeartbeat()
+
+	firstTokenTimer, firstTokenC := newTimeout(uc.config.FirstTokenTimeout)
+	defer stopTimeout(firstTokenTimer)
+	totalTimer, totalC := newTimeout(uc.config.TotalTimeout)
+	defer stopTimeout(totalTimer)
+	if message.FirstTextAt != nil {
+		// 这一位上次已经出过首字，本次续写不再受首字超时约束。
+		firstTokenC = nil
+		stopTimeout(firstTokenTimer)
+	}
+
 	stream, err := uc.generator.Generate(upstreamCtx, GenerateRequest{
 		Sage: sage, Input: round.UserInput, Written: message.Content, Earlier: earlier,
+		Seat: seatNumberOf(message),
 	})
 	if err != nil {
 		uc.cutGroup(ctx, message, message.FirstTextAt, round, billing, sink)
@@ -321,6 +338,20 @@ func (uc *ContinueRound) continueSeat(
 			cancelUpstream()
 			uc.runner.endEarly(ctx, []conversation.Message{message})
 			uc.runner.pause(ctx, round.ID, chargedOf(billing))
+			return "", false
+		case <-firstTokenC:
+			firstTokenC = nil
+			if firstTextAt != nil {
+				continue
+			}
+			// 首字超时按「首字前失败」处理：该位定稿中断、本轮暂停。
+			cancelUpstream()
+			uc.cutGroup(ctx, message, nil, round, billing, sink)
+			return "", false
+		case <-totalC:
+			// 整体超时按「连接断开」处理：已写正文保留、本轮暂停。
+			cancelUpstream()
+			uc.cutGroup(ctx, message, firstTextAt, round, billing, sink)
 			return "", false
 		case delta, ok := <-stream:
 			if !ok {
@@ -367,6 +398,8 @@ func (uc *ContinueRound) continueSeat(
 					return "", false
 				}
 				firstTextAt = &at
+				firstTokenC = nil
+				stopTimeout(firstTokenTimer)
 			}
 			if err := uc.repository.AppendMessageText(ctx, message.ID, delta.Text); err != nil {
 				cancelUpstream()
@@ -398,6 +431,10 @@ func (uc *ContinueRound) cutGroup(
 	if err := sink.SeatDone(message.ID, conversation.MessageCut, firstTextAt); err != nil {
 		return
 	}
+	// 这一位没说完就是本轮暂停：在 seat_done(cut) 之后补一帧 round_paused，流在此结束。
+	if err := sink.RoundPaused(message.RoundID, message.ID); err != nil {
+		return
+	}
 	uc.runner.fail(sink, "UPSTREAM_FAILED", "这一轮没接住，已写的内容都留着。")
 }
 
@@ -413,8 +450,21 @@ func (uc *ContinueRound) stream(
 	upstreamCtx, cancelUpstream := context.WithCancel(ctx)
 	defer cancelUpstream()
 
+	stopHeartbeat := uc.runner.startHeartbeat(ctx, round.ID)
+	defer stopHeartbeat()
+
+	firstTokenTimer, firstTokenC := newTimeout(uc.config.FirstTokenTimeout)
+	defer stopTimeout(firstTokenTimer)
+	totalTimer, totalC := newTimeout(uc.config.TotalTimeout)
+	defer stopTimeout(totalTimer)
+	if message.FirstTextAt != nil {
+		firstTokenC = nil
+		stopTimeout(firstTokenTimer)
+	}
+
 	stream, err := uc.generator.Generate(upstreamCtx, GenerateRequest{
 		Sage: sage, Input: round.UserInput, Written: message.Content,
+		Seat: seatNumberOf(message),
 	})
 	if err != nil {
 		uc.cut(ctx, message, round, sink)
@@ -428,6 +478,18 @@ func (uc *ContinueRound) stream(
 			cancelUpstream()
 			uc.endEarly(ctx, message.ID, round.ID, round.ChargedCount)
 			return nil
+		case <-firstTokenC:
+			firstTokenC = nil
+			if message.FirstTextAt != nil {
+				continue
+			}
+			cancelUpstream()
+			uc.cut(ctx, message, round, sink)
+			return nil
+		case <-totalC:
+			cancelUpstream()
+			uc.cut(ctx, message, round, sink)
+			return nil
 		case delta, ok := <-stream:
 			if !ok {
 				return uc.finish(ctx, item, message, round, sink)
@@ -438,6 +500,11 @@ func (uc *ContinueRound) stream(
 			}
 			if delta.Text == "" {
 				continue
+			}
+			if message.FirstTextAt == nil {
+				// 首字已到，后续不再受首字超时约束。
+				firstTokenC = nil
+				stopTimeout(firstTokenTimer)
 			}
 			if err := uc.repository.AppendMessageText(ctx, message.ID, delta.Text); err != nil {
 				cancelUpstream()
@@ -485,16 +552,25 @@ func (uc *ContinueRound) cut(
 	if err := sink.SeatDone(message.ID, conversation.MessageCut, message.FirstTextAt); err != nil {
 		return
 	}
+	// 这一位没说完就是本轮暂停：在 seat_done(cut) 之后补一帧 round_paused，流在此结束。
+	if err := sink.RoundPaused(message.RoundID, message.ID); err != nil {
+		return
+	}
 	uc.fail(sink)
 }
 
-// balanceOf 读账号当前余额；游客或读不出来时留空，客户端按未知处理。
+// balanceOf 读账号当前余额；游客留空。读失败时留空但记一条 warn，带账号标识，不静默吞掉。
 func (uc *ContinueRound) balanceOf(ctx context.Context, item conversation.Conversation) *int64 {
 	if item.OwnerType != conversation.OwnerAccount {
 		return nil
 	}
 	balance, err := uc.billing.Balance(ctx, item.OwnerKey)
 	if err != nil {
+		if uc.config.Logger != nil {
+			uc.config.Logger.WarnContext(ctx, "read balance at round end failed",
+				"account_ref", item.OwnerKey, "error", err,
+			)
+		}
 		return nil
 	}
 	return &balance

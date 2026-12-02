@@ -37,6 +37,11 @@ const seatDoneSchema = z.object({
   firstTextAt: z.string().nullable(),
 });
 
+const roundPausedSchema = z.object({
+  roundId: z.string().min(1),
+  messageId: z.string().min(1),
+});
+
 const roundSettledSchema = z.object({
   roundId: z.string().min(1),
   status: z.enum(['settled', 'halted']),
@@ -82,6 +87,11 @@ export function parseStreamEvent(raw: RawSseEvent): StreamEvent | null {
       const parsed = seatDoneSchema.safeParse(payload);
       if (!parsed.success) break;
       return { type: 'seat_done', ...parsed.data };
+    }
+    case 'round_paused': {
+      const parsed = roundPausedSchema.safeParse(payload);
+      if (!parsed.success) break;
+      return { type: 'round_paused', ...parsed.data };
     }
     case 'round_settled': {
       const parsed = roundSettledSchema.safeParse(payload);

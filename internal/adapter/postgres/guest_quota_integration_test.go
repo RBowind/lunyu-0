@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -12,6 +13,7 @@ import (
 
 	"lunyu/internal/adapter/postgres"
 	app "lunyu/internal/app/conversation"
+	"lunyu/internal/domain/conversation"
 )
 
 func guestQuotaRepo() *postgres.GuestQuotaRepository {
@@ -73,6 +75,68 @@ var _ = Describe("游客次数存储", func() {
 
 		Expect(errors.Is(err, app.ErrGuestExhausted)).To(BeTrue())
 		Expect(guestDeviceUsed(ctx, "device-1")).To(Equal(3))
+	})
+
+	It("并发开轮撞部分唯一索引时只扣一次次数", func(ctx SpecContext) {
+		sageID := 3
+		item := conversation.Conversation{
+			ID: app.NewID(), Kind: conversation.KindSingle,
+			OwnerType: conversation.OwnerGuest, OwnerKey: "device-race", SageID: &sageID,
+			CreatedAt: base, LastActivityAt: base,
+		}
+		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
+
+		// 两个请求同时判定配额、同时建轮：后到的那条撞 uq_rounds_generating，
+		// 整条事务回滚，配额扣减也随之撤销，不能白扣一次。
+		var (
+			wait sync.WaitGroup
+			errs [2]error
+		)
+		for index := range errs {
+			wait.Add(1)
+			go func(index int) {
+				defer wait.Done()
+				now := base.Add(time.Duration(index) * time.Millisecond)
+				round := conversation.Round{
+					ID: app.NewID(), ConversationID: item.ID, RequestID: fmt.Sprintf("req-race-%d", index),
+					Trigger: conversation.TriggerQuestion, UserInput: "怎么做事",
+					Status: conversation.RoundGenerating, CreatedAt: now, UpdatedAt: now,
+				}
+				user := conversation.Message{
+					ID: app.NewID(), ConversationID: item.ID, RoundID: round.ID,
+					Role: conversation.RoleUser, Content: "怎么做事",
+					Status: conversation.MessageDone, CreatedAt: now,
+				}
+				seat := 1
+				reply := conversation.Message{
+					ID: app.NewID(), ConversationID: item.ID, RoundID: round.ID,
+					Role: conversation.RoleSage, SageID: &sageID, SeatOrder: &seat,
+					Status: conversation.MessageThinking, CreatedAt: now,
+				}
+				_, _, _, errs[index] = conversationRepo().CreateRound(
+					context.Background(), round, user, reply,
+					&app.GuestQuotaClaim{DeviceID: "device-race", IP: ip1, At: now},
+				)
+			}(index)
+		}
+		wait.Wait()
+
+		applied, conflicts := 0, 0
+		for _, err := range errs {
+			switch {
+			case err == nil:
+				applied++
+			case errors.Is(err, app.ErrRoundInProgress):
+				conflicts++
+			default:
+				Expect(err).NotTo(HaveOccurred())
+			}
+		}
+		Expect(applied).To(Equal(1))
+		Expect(conflicts).To(Equal(1))
+		Expect(guestDeviceUsed(ctx, "device-race")).To(Equal(1))
+		Expect(guestIPUsed(ctx, "203.0.113.9")).To(Equal(1))
+		Expect(countRows(ctx, "rounds")).To(Equal(1))
 	})
 
 	It("首次计数记下设备首次与最后出现时刻，之后只更新最后出现", func(ctx SpecContext) {

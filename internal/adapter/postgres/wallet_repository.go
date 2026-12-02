@@ -25,7 +25,7 @@ func NewWalletRepository(pool *pgxpool.Pool) *WalletRepository {
 	return &WalletRepository{pool: pool}
 }
 
-// Balance 读账号当前余额；没有余额行的账号按零处理。
+// Balance 读账号当前余额；账号或余额行缺失时返回 ErrWalletMissing，不当成零。
 func (r *WalletRepository) Balance(ctx context.Context, accountRef string) (int64, error) {
 	var balance int64
 	err := r.pool.QueryRow(ctx,
@@ -33,7 +33,7 @@ func (r *WalletRepository) Balance(ctx context.Context, accountRef string) (int6
 		accountRef,
 	).Scan(&balance)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, nil
+		return 0, walletapp.ErrWalletMissing
 	}
 	if err != nil {
 		return 0, fmt.Errorf("read balance: %w", err)
@@ -121,9 +121,9 @@ func accountIDByRef(ctx context.Context, tx pgx.Tx, accountRef string) (string, 
 
 func balanceInTx(ctx context.Context, tx pgx.Tx, accountID string) (int64, error) {
 	var balance int64
-	err := tx.QueryRow(ctx, "select coalesce(balance_fish, 0) from wallets where account_id = $1", accountID).Scan(&balance)
+	err := tx.QueryRow(ctx, "select balance_fish from wallets where account_id = $1", accountID).Scan(&balance)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, nil
+		return 0, walletapp.ErrWalletMissing
 	}
 	if err != nil {
 		return 0, fmt.Errorf("read balance: %w", err)

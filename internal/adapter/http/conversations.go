@@ -331,6 +331,9 @@ func (s *Server) writeConversationError(w http.ResponseWriter, r *http.Request, 
 	case errors.Is(err, conversationapp.ErrMessageNotFound):
 		status = http.StatusNotFound
 		body = errorResponse{Code: "MESSAGE_NOT_FOUND", Message: "这条应答不属于本轮"}
+	case errors.Is(err, conversationapp.ErrRoundStateConflict):
+		status = http.StatusConflict
+		body = errorResponse{Code: "ROUND_STATE_CONFLICT", Message: "这一轮状态已经变了"}
 	case errors.Is(err, conversationapp.ErrUnsupportedTrigger),
 		errors.Is(err, conversationapp.ErrUnsupportedKind):
 		status = http.StatusBadRequest
@@ -383,6 +386,10 @@ func (s *sseSink) SeatDone(messageID string, status conversation.MessageStatus, 
 	return s.send("seat_done", seatDonePayload{
 		MessageID: messageID, Status: string(status), FirstTextAt: first,
 	})
+}
+
+func (s *sseSink) RoundPaused(roundID, messageID string) error {
+	return s.send("round_paused", roundPausedPayload{RoundID: roundID, MessageID: messageID})
 }
 
 func (s *sseSink) RoundSettled(
@@ -458,6 +465,11 @@ type seatDonePayload struct {
 	MessageID   string  `json:"messageId"`
 	Status      string  `json:"status"`
 	FirstTextAt *string `json:"firstTextAt"`
+}
+
+type roundPausedPayload struct {
+	RoundID   string `json:"roundId"`
+	MessageID string `json:"messageId"`
 }
 
 type roundSettledPayload struct {

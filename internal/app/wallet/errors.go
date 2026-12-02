@@ -11,4 +11,6 @@ var (
 	ErrCodeInvalid = errors.New("code invalid")
 	// ErrCodeUsed 表示邀请码对该账号已用，或兑换码全局已用。
 	ErrCodeUsed = errors.New("code used")
+	// ErrWalletMissing 表示账号没有钱包行，余额不可读。
+	ErrWalletMissing = errors.New("wallet missing")
 )

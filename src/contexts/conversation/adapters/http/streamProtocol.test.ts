@@ -36,6 +36,12 @@ describe('事件流契约校验', () => {
       }),
     ).toMatchObject({ type: 'round_settled', status: 'halted', chargedCount: 1, balanceFish: null });
     expect(
+      parseStreamEvent({
+        event: 'round_paused',
+        data: '{"roundId":"r1","messageId":"m2"}',
+      }),
+    ).toEqual({ type: 'round_paused', roundId: 'r1', messageId: 'm2' });
+    expect(
       parseStreamEvent({ event: 'error', data: '{"code":"UPSTREAM_FAILED","message":"断了"}' }),
     ).toEqual({ type: 'error', code: 'UPSTREAM_FAILED', message: '断了' });
   });
@@ -62,7 +68,13 @@ describe('事件流契约校验', () => {
   });
 
   it('未知事件被忽略，方便以后加事件', () => {
-    expect(parseStreamEvent({ event: 'round_paused', data: '{"roundId":"r1"}' })).toBeNull();
+    expect(parseStreamEvent({ event: 'heartbeat', data: '{"at":"2026-12-02T10:00:00Z"}' })).toBeNull();
+  });
+
+  it('round_paused 缺少标识时判为响应不符合契约', () => {
+    expect(() => parseStreamEvent({ event: 'round_paused', data: '{"roundId":"r1"}' })).toThrow(
+      ConversationError,
+    );
   });
 
   it('数据不是 JSON 时判为响应不符合契约', () => {

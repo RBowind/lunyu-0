@@ -53,7 +53,7 @@ var _ = Describe("续写暂停的轮", func() {
 		generator = &fakeGenerator{}
 		sink = &eventRecorder{}
 		billing = newFakeBilling()
-		use = app.NewContinueRound(repository, sages, billing, generator, fakeClock{now: testNow})
+		use = app.NewContinueRound(repository, sages, billing, generator, fakeClock{now: testNow}, app.StreamConfig{})
 		owner = conversation.Owner{Type: conversation.OwnerAccount, Key: "dev:demo"}
 		seedPaused("你")
 	})
@@ -119,6 +119,9 @@ var _ = Describe("续写暂停的轮", func() {
 		Expect(sink.seatDone[0].status).To(Equal(conversation.MessageCut))
 		Expect(sink.failures).To(HaveLen(1))
 		Expect(sink.settled).To(BeEmpty())
+		Expect(sink.paused).To(HaveLen(1))
+		Expect(sink.paused[0].roundID).To(Equal(roundID))
+		Expect(sink.paused[0].messageID).To(Equal(replyID))
 	})
 
 	It("就这样吧把该位保持中断并结清本轮，不再生成", func() {
@@ -272,7 +275,7 @@ var _ = Describe("续写暂停的群聊轮", func() {
 		generator = &fakeGenerator{}
 		sink = &eventRecorder{}
 		billing = newFakeBilling()
-		use = app.NewContinueRound(repository, sages, billing, generator, fakeClock{now: testNow})
+		use = app.NewContinueRound(repository, sages, billing, generator, fakeClock{now: testNow}, app.StreamConfig{})
 		owner = conversation.Owner{Type: conversation.OwnerAccount, Key: "dev:demo"}
 	})
 
@@ -386,6 +389,9 @@ var _ = Describe("续写暂停的群聊轮", func() {
 		Expect(sink.seatDone[0].status).To(Equal(conversation.MessageCut))
 		Expect(sink.settled).To(BeEmpty())
 		Expect(sink.failures).To(HaveLen(1))
+		Expect(sink.paused).To(HaveLen(1))
+		Expect(sink.paused[0].roundID).To(Equal(roundID))
+		Expect(sink.paused[0].messageID).To(Equal(seatTwo))
 	})
 
 	It("重试带的应答不属于本轮时拒绝", func() {

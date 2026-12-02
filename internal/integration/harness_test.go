@@ -47,6 +47,9 @@ var _ = BeforeSuite(func() {
 	}
 	config, err := pgxpool.ParseConfig(url)
 	Expect(err).NotTo(HaveOccurred())
+	// 这套用例会反复重建 schema：库名不以 _test 或 _fix 结尾时直接拒绝，避免误清开发库。
+	Expect(testDatabaseName(config.ConnConfig.Database)).To(BeTrue(),
+		"TEST_DATABASE_URL 的库名必须带 _test 后缀或 _fix 段，当前是 %q", config.ConnConfig.Database)
 	config.ConnConfig.RuntimeParams["search_path"] = schema
 	pool, err = pgxpool.NewWithConfig(context.Background(), config)
 	Expect(err).NotTo(HaveOccurred())
@@ -74,8 +77,21 @@ type stack struct {
 	server *httptest.Server
 }
 
-// newStack 按给定的假模型开关装配一份服务。
-func newStack(config fake.Config) *stack {
+// testDatabaseName 报告库名是否带测试标记：_test 后缀或 _fix 段（如 lunyu_fix_a）。
+func testDatabaseName(name string) bool {
+	if strings.HasSuffix(name, "_test") {
+		return true
+	}
+	for _, part := range strings.Split(name, "_") {
+		if part == "fix" {
+			return true
+		}
+	}
+	return false
+}
+
+// newStack 按给定的假模型开关装配一份服务；options 用来收紧流式超时。
+func newStack(config fake.Config, options ...conversationapp.StreamConfig) *stack {
 	generator := fake.New(config)
 	cache, err := memory.NewCatalogCache(time.Minute, clock.System{})
 	Expect(err).NotTo(HaveOccurred())
@@ -93,6 +109,13 @@ func newStack(config fake.Config) *stack {
 	}
 	ensureAccount := accountapp.NewEnsureAccount(accountRepository, clock.System{})
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	streamConfig := conversationapp.StreamConfig{Logger: logger}
+	if len(options) > 0 {
+		streamConfig = options[0]
+		if streamConfig.Logger == nil {
+			streamConfig.Logger = logger
+		}
+	}
 
 	handler := apihandler.NewServerWithAccounts(
 		catalogapp.NewListSages(postgres.NewSageRepository(pool), cache),
@@ -104,9 +127,10 @@ func newStack(config fake.Config) *stack {
 				conversationRepository, sages, accountRepository, billing,
 				generator, generator, clock.System{},
 				conversationapp.NewGuestRoundQuota(quotaRepository, clock.System{}),
+				streamConfig,
 			),
 			Continue: conversationapp.NewContinueRound(
-				conversationRepository, sages, billing, generator, clock.System{},
+				conversationRepository, sages, billing, generator, clock.System{}, streamConfig,
 			),
 		},
 		apihandler.AccountUseCases{
@@ -239,6 +263,21 @@ func eventNames(events []sseEvent) []string {
 		names = append(names, event.name)
 	}
 	return names
+}
+
+// expectOrder 断言两个事件名在流里的先后顺序。
+func expectOrder(names []string, before, after string) {
+	beforeIndex, afterIndex := -1, -1
+	for index, name := range names {
+		if name == before && beforeIndex < 0 {
+			beforeIndex = index
+		}
+		if name == after && afterIndex < 0 {
+			afterIndex = index
+		}
+	}
+	ExpectWithOffset(1, beforeIndex).To(BeNumerically(">=", 0))
+	ExpectWithOffset(1, afterIndex).To(BeNumerically(">", beforeIndex))
 }
 
 // firstEvent 取第一帧指定名字的载荷。

@@ -37,6 +37,13 @@ export type SeatDoneEvent = {
   readonly firstTextAt: string | null;
 };
 
+export type RoundPausedEvent = {
+  readonly type: 'round_paused';
+  readonly roundId: string;
+  // 停在这一位的未说完处，客户端据此进入暂停态。
+  readonly messageId: string;
+};
+
 export type RoundSettledEvent = {
   readonly type: 'round_settled';
   readonly roundId: string;
@@ -58,5 +65,6 @@ export type StreamEvent =
   | SeatStartEvent
   | DeltaEvent
   | SeatDoneEvent
+  | RoundPausedEvent
   | RoundSettledEvent
   | FailureEvent;

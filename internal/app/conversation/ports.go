@@ -75,6 +75,7 @@ type RoundContext struct {
 // Written 是续写前已经保存的正文，生成方从这段正文之后接着写。
 // Earlier 是本轮前面各席已落定的正文，按座位顺序排列，群聊顺序生成时逐席累加。
 // Context 只在追问与点名时出现，带上上一轮的话题与当轮阵容。
+// Seat 是本席在当轮阵容里的座位号，供假实现按座位脚本化。
 type GenerateRequest struct {
 	Sage    SageProfile
 	Input   string
@@ -82,6 +83,7 @@ type GenerateRequest struct {
 	Earlier []SeatSpeech
 	History []conversation.Message
 	Context *RoundContext
+	Seat    int
 }
 
 // Generator 是文本生成端口，流式返回正文分片。
@@ -101,8 +103,10 @@ type Repository interface {
 	GetMessage(ctx context.Context, messageID string) (conversation.Message, bool, error)
 	ListRoundMessages(ctx context.Context, roundID string) ([]conversation.Message, error)
 	HasGeneratingRound(ctx context.Context, conversationID string) (bool, error)
-	CreateRound(ctx context.Context, round conversation.Round, userMessage, reply conversation.Message) (conversation.Round, conversation.Message, conversation.Message, error)
-	CreateGroupRound(ctx context.Context, round conversation.Round, userMessage conversation.Message, replies []conversation.Message, seats []int) (conversation.Round, conversation.Message, []conversation.Message, error)
+	// CreateRound 在同一事务里写入本轮、使用者消息与应答占位；claim 非空时游客次数的判定与扣减也在这条事务里。
+	CreateRound(ctx context.Context, round conversation.Round, userMessage, reply conversation.Message, claim *GuestQuotaClaim) (conversation.Round, conversation.Message, conversation.Message, error)
+	// CreateGroupRound 与 CreateRound 相同，另外定下当轮阵容；claim 的语义相同。
+	CreateGroupRound(ctx context.Context, round conversation.Round, userMessage conversation.Message, replies []conversation.Message, seats []int, claim *GuestQuotaClaim) (conversation.Round, conversation.Message, []conversation.Message, error)
 	ResumeRound(ctx context.Context, roundID, messageID string, at time.Time) error
 	ReopenRound(ctx context.Context, roundID string, at time.Time) error
 	MarkMessageSpeaking(ctx context.Context, messageID string, at time.Time) error
@@ -110,13 +114,23 @@ type Repository interface {
 	FinalizeMessage(ctx context.Context, messageID string, status conversation.MessageStatus) error
 	SettleRound(ctx context.Context, roundID string, status conversation.RoundStatus, chargedCount int, at time.Time) error
 	PauseRound(ctx context.Context, roundID string, chargedCount int, at time.Time) error
-	HaltPausedRounds(ctx context.Context, conversationID string, at time.Time) error
+	// ReclaimStaleRounds 把会话里暂停的轮与超时仍在生成中的轮一并终止；未定稿的应答定稿为中断。
+	ReclaimStaleRounds(ctx context.Context, conversationID string, staleBefore, at time.Time) error
+	// TouchRound 刷新生成中的轮的 updated_at，供残留判定使用。
+	TouchRound(ctx context.Context, roundID string, at time.Time) error
 	ListMessages(ctx context.Context, conversationID string, before *int, limit int) ([]conversation.Message, error)
 }
 
-// GuestQuota 判定并扣减游客免费次数；任一侧用尽时返回 ErrGuestExhausted 且不写入。
+// GuestQuotaClaim 是一次游客免费次数的扣减凭据；判定与扣减随建轮写在同一事务里。
+type GuestQuotaClaim struct {
+	DeviceID string
+	IP       netip.Addr
+	At       time.Time
+}
+
+// GuestQuota 把设备与出口换一次扣减凭据；实现只拼凭据，不写库。
 type GuestQuota interface {
-	Consume(ctx context.Context, deviceID string, ip netip.Addr, now time.Time) error
+	Claim(ctx context.Context, deviceID string, ip netip.Addr, now time.Time) (*GuestQuotaClaim, error)
 }
 
 // GuestQuotaReader 读游客当前剩余次数，供资料接口下发。
@@ -124,9 +138,9 @@ type GuestQuotaReader interface {
 	Remaining(ctx context.Context, deviceID string, ip netip.Addr, now time.Time) (int, error)
 }
 
-// RoundQuota 是开轮前的次数闸门；账号归属不消耗次数。
+// RoundQuota 是开轮前的次数闸门；账号归属返回空凭据，不消耗次数。
 type RoundQuota interface {
-	Consume(ctx context.Context, target conversation.Conversation, ip netip.Addr) error
+	Claim(ctx context.Context, target conversation.Conversation, ip netip.Addr) (*GuestQuotaClaim, error)
 }
 
 // Billing 是会话上下文对钱包上下文的端口：开轮前判余额，首字时按条计费，轮末读余额。
@@ -146,6 +160,8 @@ type EventSink interface {
 	SeatStart(messageID string, seat, sageID int) error
 	Delta(messageID, text string) error
 	SeatDone(messageID string, status conversation.MessageStatus, firstTextAt *time.Time) error
+	// RoundPaused 声明本轮停在这一位的未说完处，流在此结束。
+	RoundPaused(roundID, messageID string) error
 	RoundSettled(roundID string, status conversation.RoundStatus, chargedCount int, balanceFish *int64) error
 	Failure(code, message string) error
 }

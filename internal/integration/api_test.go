@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
 	"lunyu/internal/adapter/llm/fake"
+	conversationapp "lunyu/internal/app/conversation"
 )
 
 // seatTexts 按座位号把事件流里的正文拼起来。
@@ -377,8 +379,17 @@ var _ = Describe("上游没送来首字", func() {
 
 		Expect(scalarString("select status from rounds")).To(Equal("paused"))
 		Expect(scalarTime("select settled_at from rounds")).To(BeNil())
-		names := eventNames(parseEvents(string(raw)))
+		events := parseEvents(string(raw))
+		names := eventNames(events)
 		Expect(names).To(ContainElement("error"))
+		Expect(names).To(ContainElement("round_paused"))
+		// 暂停以 round_paused 声明，位置在 seat_done(cut) 之后、流结束之前。
+		expectOrder(names, "seat_done", "round_paused")
+		expectOrder(names, "round_paused", "error")
+		paused, ok := firstEvent(events, "round_paused")
+		Expect(ok).To(BeTrue())
+		Expect(paused["roundId"]).To(Equal(scalarString("select id from rounds")))
+		Expect(paused["messageId"]).To(Equal(scalarString("select id from messages where role = 'sage'")))
 	})
 
 	It("重试不新增应答也不写计费流水", func() {
@@ -965,5 +976,111 @@ var _ = Describe("POST /api/v1/codes/redeem", func() {
 		Expect(errorCode(raw)).To(Equal("CODE_INVALID"))
 		Expect(scalarInt("select count(*) from ledger_entries")).To(Equal(before))
 		Expect(scalarInt("select count(*) from code_redemptions")).To(Equal(0))
+	})
+})
+
+var _ = Describe("流式超时", func() {
+	It("首字超时按首字前失败处理：该条中断、轮暂停、不计费", func() {
+		s := newStack(fake.Config{FirstTokenDelay: time.Second}, conversationapp.StreamConfig{
+			FirstTokenTimeout: 50 * time.Millisecond,
+		})
+		defer s.server.Close()
+		login(s, "ref-first-timeout")
+		conversation := openSingle(s, "ref-first-timeout", 3)
+
+		status, raw := request(http.MethodPost,
+			s.url+"/api/v1/conversations/"+conversation+"/rounds",
+			map[string]any{"requestId": requestID("first-timeout"), "input": "怎么开始", "trigger": "question"},
+			accountHeaders("ref-first-timeout"))
+
+		Expect(status).To(Equal(http.StatusOK))
+		Expect(scalarString("select status from rounds")).To(Equal("paused"))
+		Expect(scalarString("select status from messages where role = 'sage'")).To(Equal("cut"))
+		Expect(scalarTime("select first_text_at from messages where role = 'sage'")).To(BeNil())
+		Expect(scalarInt("select count(*) from ledger_entries where kind = 'charge'")).To(Equal(0))
+		names := eventNames(parseEvents(string(raw)))
+		Expect(names).To(ContainElement("round_paused"))
+		expectOrder(names, "seat_done", "round_paused")
+	})
+
+	It("整体超时按连接断开处理：已出首字的应答照计一条、轮暂停", func() {
+		s := newStack(fake.Config{}, conversationapp.StreamConfig{
+			TotalTimeout: 100 * time.Millisecond,
+		})
+		defer s.server.Close()
+		login(s, "ref-total-timeout")
+		conversation := openSingle(s, "ref-total-timeout", 3)
+
+		status, raw := request(http.MethodPost,
+			s.url+"/api/v1/conversations/"+conversation+"/rounds",
+			map[string]any{"requestId": requestID("total-timeout"), "input": "怎么开始", "trigger": "question"},
+			accountHeaders("ref-total-timeout"))
+
+		Expect(status).To(Equal(http.StatusOK))
+		Expect(scalarString("select status from rounds")).To(Equal("paused"))
+		Expect(scalarString("select status from messages where role = 'sage'")).To(Equal("cut"))
+		Expect(scalarTime("select first_text_at from messages where role = 'sage'")).NotTo(BeNil())
+		Expect(scalarInt("select count(*) from ledger_entries where kind = 'charge'")).To(Equal(1))
+		Expect(scalarInt("select charged_count from rounds")).To(Equal(1))
+		Expect(eventNames(parseEvents(string(raw)))).To(ContainElement("round_paused"))
+	})
+})
+
+var _ = Describe("群聊某一位没出首字", func() {
+	It("该位中断、本轮暂停，只计已经出首字的席位", func() {
+		s := newStack(fake.Config{EmptySeats: []int{2}})
+		defer s.server.Close()
+		login(s, "ref-empty-seat")
+		conversation := openGroup(s, "ref-empty-seat")
+
+		status, raw := request(http.MethodPost,
+			s.url+"/api/v1/conversations/"+conversation+"/rounds",
+			map[string]any{"requestId": requestID("empty-seat"), "input": "怎么做事", "trigger": "question"},
+			accountHeaders("ref-empty-seat"))
+
+		Expect(status).To(Equal(http.StatusOK))
+		Expect(scalarString("select status from rounds")).To(Equal("paused"))
+		Expect(scalarInt("select charged_count from rounds")).To(Equal(1))
+		Expect(scalarInt("select count(*) from ledger_entries where kind = 'charge'")).To(Equal(1))
+		Expect(scalarString("select status from messages where seat_order = 1")).To(Equal("done"))
+		Expect(scalarString("select status from messages where seat_order = 2")).To(Equal("cut"))
+		Expect(scalarString("select status from messages where seat_order = 3")).To(Equal("thinking"))
+
+		events := parseEvents(string(raw))
+		paused, ok := firstEvent(events, "round_paused")
+		Expect(ok).To(BeTrue())
+		Expect(paused["messageId"]).To(Equal(scalarString("select id from messages where seat_order = 2")))
+	})
+})
+
+var _ = Describe("余额与流水对账", func() {
+	It("初始额度、兑换与按条计费混合后余额等于流水合计，charged_count 等于该轮流水条数", func() {
+		s := newStack(fake.Config{})
+		defer s.server.Close()
+		login(s, "ref-reconcile")
+		_, err := pool.Exec(context.Background(),
+			"insert into redeem_codes (code, amount_fish) values ('RECONCILE-A', 50000)")
+		Expect(err).NotTo(HaveOccurred())
+		status, _ := request(http.MethodPost, s.url+"/api/v1/codes/redeem",
+			map[string]string{"code": "RECONCILE-A"}, accountHeaders("ref-reconcile"))
+		Expect(status).To(Equal(http.StatusOK))
+		conversation := openSingle(s, "ref-reconcile", 3)
+		status, _ = request(http.MethodPost,
+			s.url+"/api/v1/conversations/"+conversation+"/rounds",
+			map[string]any{"requestId": requestID("reconcile"), "input": "怎么开始", "trigger": "question"},
+			accountHeaders("ref-reconcile"))
+		Expect(status).To(Equal(http.StatusOK))
+
+		balance := scalarInt64("select balance_fish from wallets")
+		ledgerSum := scalarInt64("select coalesce(sum(amount_fish), 0) from ledger_entries")
+		Expect(balance).To(Equal(ledgerSum))
+
+		roundID := scalarString("select id from rounds")
+		charged := scalarInt("select charged_count from rounds where id = $1", roundID)
+		entries := scalarInt(
+			"select count(*) from ledger_entries where kind = 'charge' and ref_type = 'round' and ref_id = $1",
+			roundID,
+		)
+		Expect(charged).To(Equal(entries))
 	})
 })

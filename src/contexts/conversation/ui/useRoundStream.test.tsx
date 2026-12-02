@@ -88,6 +88,13 @@ const doneEvents: readonly StreamEvent[] = [
   { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 1, balanceFish: 9_960 },
 ];
 
+const pausedEvents: readonly StreamEvent[] = [
+  { type: 'ack', roundId: 'r1', seq: 1, userMessageId: 'user-1' },
+  { type: 'delta', messageId: 'reply-1', text: '你' },
+  { type: 'seat_done', messageId: 'reply-1', status: 'cut', firstTextAt: '2026-12-02T10:00:00Z' },
+  { type: 'round_paused', roundId: 'r1', messageId: 'reply-1' },
+];
+
 const haltedEvents: readonly StreamEvent[] = [
   { type: 'ack', roundId: 'r1', seq: 1, userMessageId: 'user-1' },
   { type: 'seat_done', messageId: 'reply-1', status: 'cut', firstTextAt: null },
@@ -125,6 +132,18 @@ describe('useRoundStream', () => {
     expect(result.current.state.replyText).toBe('你');
     expect(result.current.state.replyStatus).toBe('cut');
     expect(continues).toHaveLength(0);
+  });
+
+  it('收到 round_paused 时以事件声明进入暂停态', async () => {
+    const { result } = setup(createPort({ startEvents: pausedEvents }));
+
+    await act(async () => {
+      await result.current.send('问一句');
+    });
+
+    expect(result.current.state.status).toBe('paused');
+    expect(result.current.state.roundId).toBe('r1');
+    expect(result.current.state.messageId).toBe('reply-1');
   });
 
   it('重试把增量接到同一条，完成后结清并清空暂停态', async () => {
