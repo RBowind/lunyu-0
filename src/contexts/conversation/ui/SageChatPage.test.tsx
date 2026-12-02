@@ -57,6 +57,10 @@ function createFakePort(options: FakePortOptions): ConversationPort {
       if (options.openError !== undefined) return Promise.reject(options.openError);
       return Promise.resolve({ conversationId, kind: 'single', seats: null, created: true });
     },
+    openGroup() {
+      if (options.openError !== undefined) return Promise.reject(options.openError);
+      return Promise.resolve({ conversationId, kind: 'group', seats: null, created: true });
+    },
     async listMessages() {
       if (options.messages === undefined) return emptyPage();
       return options.messages();

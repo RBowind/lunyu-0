@@ -60,6 +60,9 @@ function mapHttpError(status: number, code: string | null): ConversationError {
     return new ConversationError('sage-offline', '这位智者暂时不在');
   }
   if (status === 404) return new ConversationError('not-found', '会话不存在');
+  if (status === 422 && code === 'MATCH_EMPTY') {
+    return new ConversationError('match-empty', '这一批没有可论见的智者');
+  }
   if (status === 409) return new ConversationError('round-in-progress', '这一轮还在生成');
   if (status === 400) return new ConversationError('invalid-input', '请求不符合契约');
   return new ConversationError('unavailable', `会话接口返回 ${String(status)}`);
@@ -112,6 +115,16 @@ export function createHttpConversationPort(options: HttpConversationOptions): Co
         body: JSON.stringify({ kind: 'single', sageId }),
       });
       return parseJson(response, conversationSchema, '建会话');
+    },
+
+    async openGroup(signal: AbortSignal): Promise<ConversationSummary> {
+      const response = await doFetch(`${baseUrl}/api/v1/conversations`, {
+        method: 'POST',
+        signal,
+        headers: { ...baseHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'group' }),
+      });
+      return parseJson(response, conversationSchema, '开圆桌');
     },
 
     async listMessages(conversationId: string, signal: AbortSignal): Promise<MessagePage> {

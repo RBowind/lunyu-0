@@ -3,6 +3,12 @@ package conversation
 
 import "time"
 
+// MinSeats 是阵容允许的最少人数。
+const MinSeats = 3
+
+// MaxSeats 是阵容允许的最多人数。
+const MaxSeats = 7
+
 // Kind 是会话类型。
 type Kind string
 

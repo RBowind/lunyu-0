@@ -5,9 +5,11 @@ import { ROUNDTABLE_DEMO_PORTRAIT_URLS, ROUNDTABLE_SEAT_IDS } from './roundtable
 export function RoundTableCard({
   seats,
   quotaInsufficient = false,
+  onStart,
 }: {
   seats: readonly Sage[];
   quotaInsufficient?: boolean;
+  onStart?: () => void;
 }) {
   const portraits =
     seats.length > 0
@@ -32,8 +34,7 @@ export function RoundTableCard({
         </div>
         {quotaInsufficient ? <p className="ly-table__note">鱼元用完了，补额后可以继续</p> : null}
         <div className="ly-table__foot">
-          {/* 提题页与补额抽屉分别属于议题 10、议题 14 之后的额度议题，本轮只落按钮与文案。 */}
-          <button className="ly-btn ly-btn--primary" type="button">
+          <button className="ly-btn ly-btn--primary" type="button" onClick={onStart}>
             {quotaInsufficient ? '补额' : '组一场'}
           </button>
         </div>

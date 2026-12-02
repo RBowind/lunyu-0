@@ -33,6 +33,9 @@ func TestLoadFakeModelDefaults(t *testing.T) {
 	if cfg.LLM.Empty {
 		t.Fatal("empty = true, want false")
 	}
+	if cfg.LLM.MatchEmpty {
+		t.Fatal("match empty = true, want false")
+	}
 }
 
 func TestLoadReadsFakeModelSwitches(t *testing.T) {
@@ -40,13 +43,14 @@ func TestLoadReadsFakeModelSwitches(t *testing.T) {
 	t.Setenv("LUNYU_FAKE_FIRST_TOKEN_DELAY", "50ms")
 	t.Setenv("LUNYU_FAKE_CUT_AFTER_CHARS", "40")
 	t.Setenv("LUNYU_FAKE_EMPTY", "true")
+	t.Setenv("LUNYU_FAKE_MATCH_EMPTY", "true")
 
 	cfg, err := config.Load()
 
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if cfg.LLM.FirstTokenDelay != 50*time.Millisecond || cfg.LLM.CutAfterChars != 40 || !cfg.LLM.Empty {
+	if cfg.LLM.FirstTokenDelay != 50*time.Millisecond || cfg.LLM.CutAfterChars != 40 || !cfg.LLM.Empty || !cfg.LLM.MatchEmpty {
 		t.Fatalf("unexpected fake switches: %+v", cfg.LLM)
 	}
 }

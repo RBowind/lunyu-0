@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Route, Routes } from 'react-router';
 import { HomePage } from '../contexts/catalog/ui';
-import { SageChatPage } from '../contexts/conversation/ui';
+import { ComposePage, GroupChatPage, SageChatPage } from '../contexts/conversation/ui';
 
 // 首页是冷启动的初始路由，静态引入，避免多一次 JS 往返；其余页面懒加载。
 
@@ -15,6 +15,8 @@ export function AppRoutes() {
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/sages/:id" element={<SageChatPage />} />
+        <Route path="/group/new" element={<ComposePage />} />
+        <Route path="/group/:id" element={<GroupChatPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Suspense>

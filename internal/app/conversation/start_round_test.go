@@ -30,7 +30,7 @@ var _ = Describe("开一轮私聊", func() {
 		sages = &fakeSages{profile: app.SageProfile{ID: 3, Name: "孔子", Persona: "你是孔子。"}}
 		generator = &fakeGenerator{chunks: []app.Delta{{Text: "你"}, {Text: "问的是"}, {Text: "什么"}}}
 		sink = &eventRecorder{}
-		use = app.NewStartRound(repository, sages, generator, fakeClock{now: testNow})
+		use = app.NewStartRound(repository, sages, generator, &fakeMatcher{}, fakeClock{now: testNow})
 		owner = conversation.Owner{Type: conversation.OwnerAccount, Key: "dev:demo"}
 		input = app.StartRoundInput{
 			Owner: owner, ConversationID: "conv-1", RequestID: "req-1",
@@ -105,16 +105,6 @@ var _ = Describe("开一轮私聊", func() {
 		Expect(errors.Is(err, app.ErrUnsupportedTrigger)).To(BeTrue())
 	})
 
-	It("本轮只接受私聊会话", func() {
-		group := singleConversation()
-		group.Kind = conversation.KindGroup
-		repository.conversation = group
-
-		err := use.Execute(context.Background(), input, sink)
-
-		Expect(errors.Is(err, app.ErrUnsupportedKind)).To(BeTrue())
-	})
-
 	It("空输入与空请求标识都被拒绝", func() {
 		empty := input
 		empty.Input = "   \n"
@@ -166,7 +156,7 @@ var _ = Describe("开一轮私聊", func() {
 	It("使用者停止时按已出正文定稿并暂停，不结清", func() {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		use = app.NewStartRound(repository, sages, blockingGenerator{}, fakeClock{now: testNow})
+		use = app.NewStartRound(repository, sages, blockingGenerator{}, &fakeMatcher{}, fakeClock{now: testNow})
 		sink.onDelta = cancel
 
 		Expect(use.Execute(ctx, input, sink)).To(Succeed())

@@ -1,0 +1,178 @@
+import { useCallback, useRef, useState } from 'react';
+import { ConversationError, isAbortError } from '../app/conversation';
+import type { MessageStatus } from '../domain/message';
+import type { SeatAssignment } from '../domain/streamEvent';
+import { useConversationPort } from './conversationProvider';
+
+export type GroupTurn = {
+  readonly seat: number;
+  readonly sageId: number;
+  readonly messageId: string | null;
+  readonly text: string;
+  readonly status: MessageStatus;
+};
+
+export type GroupRoundFailure = {
+  readonly code: string;
+  readonly message: string;
+  readonly topic: string;
+};
+
+export type GroupRoundState = {
+  readonly phase: 'idle' | 'matching' | 'streaming';
+  readonly topic: string;
+  readonly seats: readonly SeatAssignment[] | null;
+  readonly turns: readonly GroupTurn[];
+  readonly failure: GroupRoundFailure | null;
+};
+
+const idleState: GroupRoundState = {
+  phase: 'idle',
+  topic: '',
+  seats: null,
+  turns: [],
+  failure: null,
+};
+
+function newRequestId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return `group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, milliseconds);
+  });
+}
+
+function turnFailure(error: unknown, topic: string): GroupRoundFailure {
+  if (error instanceof ConversationError && error.code === 'match-empty') {
+    return { code: error.code, message: '这一批没有可论见的智者', topic };
+  }
+  return { code: 'unavailable', message: '这一轮没接住，已写的内容都留着。', topic };
+}
+
+export function useGroupRound({
+  conversationId,
+  onSettled,
+}: {
+  conversationId: string | undefined;
+  onSettled: () => Promise<unknown>;
+}) {
+  const port = useConversationPort();
+  const [state, setState] = useState<GroupRoundState>(idleState);
+  const controllerRef = useRef<AbortController | null>(null);
+  const sendingRef = useRef(false);
+
+  const send = useCallback(
+    async (raw: string) => {
+      if (conversationId === undefined || sendingRef.current) return;
+      const text = Array.from(raw.trim()).slice(0, 1000).join('');
+      if (text === '') return;
+      sendingRef.current = true;
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      setState({ phase: 'matching', topic: text, seats: null, turns: [], failure: null });
+
+      let failure: GroupRoundFailure | null = null;
+      try {
+        for await (const event of port.startRound({
+          conversationId,
+          requestId: newRequestId(),
+          input: text,
+          signal: controller.signal,
+        })) {
+          if (event.type === 'seats') {
+            setState((current) =>
+              current.phase === 'idle'
+                ? current
+                : {
+                    ...current,
+                    phase: 'streaming',
+                    seats: event.seats,
+                    turns: event.seats.map((seat) => ({
+                      seat: seat.seat,
+                      sageId: seat.sageId,
+                      messageId: null,
+                      text: '',
+                      status: 'thinking',
+                    })),
+                  },
+            );
+          }
+          if (event.type === 'seat_start') {
+            setState((current) =>
+              current.phase === 'idle'
+                ? current
+                : {
+                    ...current,
+                    turns: current.turns.map((turn) =>
+                      turn.seat === event.seat
+                        ? { ...turn, messageId: event.messageId, status: 'thinking' }
+                        : turn,
+                    ),
+                  },
+            );
+          }
+          if (event.type === 'delta') {
+            setState((current) =>
+              current.phase === 'idle'
+                ? current
+                : {
+                    ...current,
+                    turns: current.turns.map((turn) =>
+                      turn.messageId === event.messageId
+                        ? { ...turn, text: turn.text + event.text, status: 'speaking' }
+                        : turn,
+                    ),
+                  },
+            );
+          }
+          if (event.type === 'seat_done') {
+            setState((current) =>
+              current.phase === 'idle'
+                ? current
+                : {
+                    ...current,
+                    turns: current.turns.map((turn) =>
+                      turn.messageId === event.messageId ? { ...turn, status: event.status } : turn,
+                    ),
+                  },
+            );
+          }
+          if (event.type === 'error') {
+            failure = { code: event.code, message: event.message, topic: text };
+          }
+        }
+      } catch (error) {
+        if (!isAbortError(error)) failure = turnFailure(error, text);
+      }
+
+      // 断开事件流后服务端需要一点时间落定，稍等再取一次历史。
+      await delay(120);
+      await onSettled();
+      controllerRef.current = null;
+      sendingRef.current = false;
+      if (failure !== null) {
+        const shown = failure;
+        setState((current) => ({ ...current, phase: 'idle', failure: shown }));
+        return;
+      }
+      setState(idleState);
+    },
+    [conversationId, onSettled, port],
+  );
+
+  const retry = useCallback(() => {
+    const topic = state.failure?.topic;
+    if (topic === undefined || state.failure?.code !== 'match-empty') return;
+    setState(idleState);
+    void send(topic);
+  }, [send, state.failure]);
+
+  const stop = useCallback(() => {
+    controllerRef.current?.abort();
+  }, []);
+
+  return { state, send, retry, stop };
+}

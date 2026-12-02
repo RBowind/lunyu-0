@@ -15,6 +15,7 @@ export type StartRoundArguments = {
 
 export type ConversationPort = {
   openSingle(sageId: number, signal: AbortSignal): Promise<ConversationSummary>;
+  openGroup(signal: AbortSignal): Promise<ConversationSummary>;
   listMessages(conversationId: string, signal: AbortSignal): Promise<MessagePage>;
   startRound(arguments_: StartRoundArguments): AsyncIterable<StreamEvent>;
 };
@@ -23,6 +24,7 @@ export type ConversationErrorCode =
   | 'sage-offline'
   | 'not-found'
   | 'round-in-progress'
+  | 'match-empty'
   | 'invalid-input'
   | 'unauthenticated'
   | 'unavailable'

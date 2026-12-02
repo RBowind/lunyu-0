@@ -4,9 +4,11 @@ package fake
 import (
 	"context"
 	"errors"
+	"hash/fnv"
 	"time"
 
 	app "lunyu/internal/app/conversation"
+	"lunyu/internal/domain/conversation"
 )
 
 // ErrCut 表示假实现按配置在正文中途断流。
@@ -17,6 +19,7 @@ type Config struct {
 	FirstTokenDelay time.Duration
 	CutAfterChars   int
 	Empty           bool
+	MatchEmpty      bool
 }
 
 // Generator 按固定节奏逐片送出正文。
@@ -61,6 +64,31 @@ func (g *Generator) Generate(ctx context.Context, request app.GenerateRequest) (
 		}
 	}()
 	return stream, nil
+}
+
+// MatchSeats 按话题确定性挑人，同一话题总得到同一阵容；开关命中时一位也不选。
+func (g *Generator) MatchSeats(ctx context.Context, request app.MatchRequest) ([]int, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if g.config.MatchEmpty || len(request.Candidates) < conversation.MinSeats {
+		return nil, nil
+	}
+
+	hash := fnv.New64a()
+	_, _ = hash.Write([]byte(request.Topic))
+	seed := hash.Sum64()
+
+	count := conversation.MinSeats + int(seed%uint64(conversation.MaxSeats-conversation.MinSeats+1))
+	if count > len(request.Candidates) {
+		count = len(request.Candidates)
+	}
+	start := int((seed / 7) % uint64(len(request.Candidates)))
+	ids := make([]int, 0, count)
+	for index := 0; index < count; index++ {
+		ids = append(ids, request.Candidates[(start+index)%len(request.Candidates)].ID)
+	}
+	return ids, nil
 }
 
 func wait(ctx context.Context, delay time.Duration) bool {

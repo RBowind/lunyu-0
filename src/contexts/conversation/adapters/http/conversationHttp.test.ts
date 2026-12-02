@@ -59,6 +59,24 @@ describe('会话 HTTP 适配器', () => {
     expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({ kind: 'single', sageId: 3 });
   });
 
+  it('群聊按契约建会话并解析阵容字段', async () => {
+    const { port, calls } = makePort(() =>
+      jsonResponse({ conversationId: 'g1', kind: 'group', seats: null, created: true }),
+    );
+
+    const result = await port.openGroup(signal);
+
+    expect(result).toEqual({ conversationId: 'g1', kind: 'group', seats: null, created: true });
+    const body = JSON.parse(calls[0]?.init?.body as string) as Record<string, unknown>;
+    expect(body).toEqual({ kind: 'group' });
+  });
+
+  it('匹配不到时映射为 match-empty', async () => {
+    const { port } = makePort(() => jsonResponse({ code: 'MATCH_EMPTY' }, 422));
+
+    await expect(port.openGroup(signal)).rejects.toMatchObject({ code: 'match-empty' });
+  });
+
   it('智者下架时映射为 sage-offline', async () => {
     const { port } = makePort(() => jsonResponse({ code: 'SAGE_OFFLINE' }, 404));
 

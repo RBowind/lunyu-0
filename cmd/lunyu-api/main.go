@@ -66,11 +66,12 @@ func run() error {
 		FirstTokenDelay: cfg.LLM.FirstTokenDelay,
 		CutAfterChars:   cfg.LLM.CutAfterChars,
 		Empty:           cfg.LLM.Empty,
+		MatchEmpty:      cfg.LLM.MatchEmpty,
 	})
 	conversationUseCases := apihandler.ConversationUseCases{
 		Open:     conversationapp.NewOpenConversation(conversationRepository, conversationSages, clock.System{}),
 		Messages: conversationapp.NewListMessages(conversationRepository),
-		Rounds:   conversationapp.NewStartRound(conversationRepository, conversationSages, generator, clock.System{}),
+		Rounds:   conversationapp.NewStartRound(conversationRepository, conversationSages, generator, generator, clock.System{}),
 	}
 
 	server := &http.Server{

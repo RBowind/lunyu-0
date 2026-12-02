@@ -25,9 +25,9 @@ func NewConversationSageDirectory(pool *pgxpool.Pool) *ConversationSageDirectory
 func (r *ConversationSageDirectory) OnlineSage(ctx context.Context, id int) (app.SageProfile, error) {
 	var profile app.SageProfile
 	err := r.pool.QueryRow(ctx,
-		"select id, name, title, welcome, persona_prompt from sages where id = $1 and status = 'online'",
+		"select id, name, title, welcome, persona_prompt, thoughts from sages where id = $1 and status = 'online'",
 		id,
-	).Scan(&profile.ID, &profile.Name, &profile.Title, &profile.Welcome, &profile.Persona)
+	).Scan(&profile.ID, &profile.Name, &profile.Title, &profile.Welcome, &profile.Persona, &profile.Thoughts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return app.SageProfile{}, app.ErrSageOffline
 	}
@@ -35,4 +35,29 @@ func (r *ConversationSageDirectory) OnlineSage(ctx context.Context, id int) (app
 		return app.SageProfile{}, fmt.Errorf("load online sage: %w", err)
 	}
 	return profile, nil
+}
+
+// OnlineSages 返回全部在线智者的档案，按目录顺序排列，供按话题选人使用。
+func (r *ConversationSageDirectory) OnlineSages(ctx context.Context) ([]app.SageProfile, error) {
+	rows, err := r.pool.Query(ctx,
+		"select id, name, title, welcome, persona_prompt, thoughts from sages "+
+			"where status = 'online' order by sort_order, id",
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list online sages: %w", err)
+	}
+	defer rows.Close()
+
+	profiles := make([]app.SageProfile, 0, 43)
+	for rows.Next() {
+		var profile app.SageProfile
+		if err := rows.Scan(&profile.ID, &profile.Name, &profile.Title, &profile.Welcome, &profile.Persona, &profile.Thoughts); err != nil {
+			return nil, fmt.Errorf("scan online sage: %w", err)
+		}
+		profiles = append(profiles, profile)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate online sages: %w", err)
+	}
+	return profiles, nil
 }

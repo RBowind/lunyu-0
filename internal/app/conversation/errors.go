@@ -16,4 +16,6 @@ var (
 	ErrUnsupportedTrigger = errors.New("unsupported trigger")
 	// ErrUnsupportedKind 表示本轮还不支持的会话类型。
 	ErrUnsupportedKind = errors.New("unsupported kind")
+	// ErrMatchEmpty 表示按话题选不出足够的在线智者。
+	ErrMatchEmpty = errors.New("match empty")
 )
