@@ -3,63 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>S02.4 私聊 · 孔子</title>
+<title>S02.4 私聊 · 断流</title>
 <link rel="stylesheet" href="../tokens.css">
 <link rel="stylesheet" href="../components.css">
 <link rel="stylesheet" href="../app.css">
+<link rel="stylesheet" href="../prototype.css">
+<style>
+/* 导出页专用：浮层收进画框；滚动容器交给内层页面自己留白 */
+.frame .od-dialog { position: absolute; }
+.frame .scroll[data-export-scroll] { padding: 0; gap: 0; }
+</style>
 </head>
 <body>
 <div class="doc">
-  <div class="doc-caption"><b>S02.4 · 私聊 · 孔子</b><span>断流</span></div>
+  <div class="doc-caption"><b>S02.4 · 私聊</b><span>断流</span></div>
   <div class="frame">
-    <div class="statusbar"><span>14:02</span><span class="sig"><i></i><i></i><i></i></span><span class="batt"></span></div>
-    <header class="appbar is-blur">
-      <a class="btn btn-text" style="width:32px;padding:0;color:var(--color-ink);height:32px"><span class="chevron"></span></a>
-      <h1 class="appbar-title">孔子<span class="appbar-sub">前 551 — 前 479</span></h1>
-      <div class="appbar-actions">
-        <span class="balance">可用鱼元 <b>9,994</b></span>
-        <button class="btn btn-text" style="width:32px;padding:0;color:var(--color-ink-muted)"><span class="dots"><i></i><i></i><i></i></span></button>
-      </div>
-    </header>
-    <div class="scroll">
-      <div class="thread">
-        <div class="turn">
-          <div class="portrait portrait-bubble"><span><em>孔</em></span></div>
-          <div class="turn-main">
-            <div class="turn-head"><span class="turn-name">孔子</span><span class="turn-time">14:01</span></div>
-            <div class="bubble bubble-sage"><p>你先说一件事：上一次改主意，是因为听到了新证据，还是因为有人把你说过的话重说了一遍？</p></div>
-          </div>
-        </div>
-        <div class="turn is-user">
-          <div class="portrait portrait-bubble is-muted"><span><em>我</em></span></div>
-          <div class="turn-main">
-            <div class="turn-head"><span class="turn-name" style="color:var(--color-ink-muted)">我</span><span class="turn-time">14:02</span></div>
-            <div class="bubble bubble-user"><p>后者。他换了个说法，我就发现自己的前提站不住。</p></div>
-          </div>
-        </div>
-        <div class="turn">
-          <div class="portrait portrait-bubble"><span><em>孔</em></span></div>
-          <div class="turn-main">
-            <div class="turn-head"><span class="turn-name">孔子</span><span class="turn-time">14:02</span></div>
-            <div class="bubble bubble-sage"><p>那么你已经摸到门了。所谓想清楚，不是把话说圆，而是知道自己从哪一句开始站的。</p></div>
-          </div>
-        </div>
-      </div>
-      <div class="notice is-danger">
-        <div class="list-main">
-          <p class="notice-title">回答中断了</p>
-          <p>已经写出来的部分都保留着。重试会从断的地方接着答。</p>
-          <div class="notice-actions">
-            <button class="btn btn-compact" style="border-color:var(--color-accent);color:var(--color-accent)">重试</button>
-            <button class="btn btn-text">就这样吧</button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="composer">
-      <div class="composer-field is-placeholder">问点什么</div>
-      <button class="composer-send is-idle" aria-label="发送"><span class="send-icon"></span></button>
-    </div>
+<div class="app" id="app"><header class="ly-appbar"><button class="ly-appbar__back" type="button" data-action="back" aria-label="返回"><svg class="od-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M12.5 4.5 7 10l5.5 5.5"></path></svg></button><h2 class="ly-appbar__title">孔子</h2><span class="ly-appbar__slot"><span class="ly-balance"><span>—</span><span class="ly-balance__unit">鱼元</span></span></span></header><div class="scroll" data-export-scroll=""><div class="ly-guestbar"><span class="ly-guestbar__text">还剩 3 次免费对话。登录后这些对话留在账号里</span><button class="ly-link" type="button" data-action="login">登录</button></div><div class="ly-thread"><div class="ly-mine"><div class="ly-mine__bubble">一个人怎样才算真的把一件事想清楚了？</div></div><article class="ly-turn is-cut"><div class="ly-turn__head"><img class="ly-turn__portrait" src="../assets/portraits/sage-3.webp" alt="孔子" width="76" height="76" loading="lazy"><span class="ly-turn__name">孔子</span><span class="ly-turn__life">前551 — 前479</span><span class="ly-turn__state"></span></div><div class="ly-turn__body">先说第一层：判断力不是天赋，是练出来的。你每一次认真追问，都在磨它。……</div><div class="ly-inline"><p class="ly-inline__text">已经写出来的部分都保留着。重试会从断的地方接着答。</p><div class="ly-inline__actions"><button class="ly-btn ly-btn--ghost" type="button" data-action="retry-single">重试</button><button class="ly-btn ly-btn--quiet" type="button" data-action="accept-single">就这样吧</button></div></div></article></div></div><div class="ly-composer"><div class="ly-composer__row"><textarea class="ly-composer__field" id="ly-input" rows="1" maxlength="1000" placeholder="还剩 3 次，问点要紧的" aria-label="发送"></textarea><button class="ly-iconbtn ly-iconbtn--send" type="button" data-action="send-single" aria-label="发送"><svg class="od-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 16.5v-13M5.5 8 10 3.5 14.5 8"></path></svg></button></div></div></div>
+
   </div>
 </div>
 </body>

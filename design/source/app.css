@@ -28,7 +28,7 @@
   flex: 0 0 auto;
   display: flex;
   border-top: var(--border-hairline) solid var(--color-line);
-  background: rgba(250,250,247,0.94);
+  background: color-mix(in srgb, var(--color-bg) 94%, transparent);
   backdrop-filter: blur(12px);
   padding-bottom: var(--safe-bottom);
 }
@@ -76,7 +76,7 @@
 
 .sticky-head {
   position: sticky; top: 0; z-index: var(--z-sticky);
-  background: rgba(250,250,247,0.92);
+  background: color-mix(in srgb, var(--color-bg) 92%, transparent);
   backdrop-filter: blur(12px);
   padding-bottom: var(--space-2);
 }

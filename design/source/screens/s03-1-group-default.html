@@ -3,68 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>S03.1 群聊 · 圆桌</title>
+<title>S03.1 群聊 · 主态</title>
 <link rel="stylesheet" href="../tokens.css">
 <link rel="stylesheet" href="../components.css">
 <link rel="stylesheet" href="../app.css">
+<link rel="stylesheet" href="../prototype.css">
+<style>
+/* 导出页专用：浮层收进画框；滚动容器交给内层页面自己留白 */
+.frame .od-dialog { position: absolute; }
+.frame .scroll[data-export-scroll] { padding: 0; gap: 0; }
+</style>
 </head>
 <body>
 <div class="doc">
-  <div class="doc-caption"><b>S03.1 · 群聊 · 圆桌</b><span>主态</span></div>
+  <div class="doc-caption"><b>S03.1 · 群聊</b><span>主态</span></div>
   <div class="frame">
-    <div class="statusbar"><span>14:02</span><span class="sig"><i></i><i></i><i></i></span><span class="batt"></span></div>
-    <header class="appbar is-blur">
-      <a class="btn btn-text" style="width:32px;padding:0;color:var(--color-ink);height:32px"><span class="chevron"></span></a>
-      <h1 class="appbar-title">智者群聊<span class="appbar-sub">阵容 5 位</span></h1>
-      <div class="appbar-actions">
-        <span class="balance">可用鱼元 <b>9,988</b></span>
-        <button class="btn btn-text" style="width:32px;padding:0;color:var(--color-ink-muted)"><span class="dots"><i></i><i></i><i></i></span></button>
-      </div>
-    </header>
-    <div class="scroll">
-      <div class="topic-card">
-        <span class="topic-label">今天的问题</span>
-        <p class="topic-text">怎样才算真正想清楚一件事</p>
-      </div>
-      <div class="roster">
-        <div class="portrait portrait-bubble" style="width:28px;height:28px"><span><em>孔</em></span></div>
-        <div class="portrait portrait-bubble" style="width:28px;height:28px"><span><em>苏</em></span></div>
-        <div class="portrait portrait-bubble" style="width:28px;height:28px"><span><em>庄</em></span></div>
-        <div class="portrait portrait-bubble" style="width:28px;height:28px"><span><em>孙</em></span></div>
-        <div class="portrait portrait-bubble" style="width:28px;height:28px"><span><em>老</em></span></div>
-        <span class="roster-more">阵容 5 位</span>
-      </div>
-      <div class="roundtable">
-        <div class="speaker">
-          <div class="row" style="gap:var(--space-2)">
-            <div class="portrait portrait-bubble"><span><em>孔</em></span></div>
-            <span class="turn-name">孔子</span>
-            <span class="turn-time">14:03</span>
-          </div>
-          <div class="bubble bubble-sage" style="max-width:none"><p>先说清楚一件事：想清楚不是把话说圆。你上一次改主意，是因为新证据，还是因为有人把你说过的话重说了一遍？</p></div>
-        </div>
-        <div class="speaker is-speaking">
-          <div class="row" style="gap:var(--space-2)">
-            <div class="portrait portrait-bubble"><span><em>苏</em></span></div>
-            <span class="turn-name">苏格拉底</span>
-            <span class="chip is-accent" style="height:20px;font-size:10px">正在说</span>
-          </div>
-          <div class="bubble bubble-sage" style="max-width:none"><p>我不同意从这里开始。若他连「清楚」指的是能讲给别人听，还是自己不再犹豫都没分清，我们讨论的其实是两个问题。请他自己说一句。<span class="caret"></span></p></div>
-        </div>
-        <div class="speaker">
-          <div class="row" style="gap:var(--space-2)">
-            <div class="portrait portrait-bubble"><span><em>庄</em></span></div>
-            <span class="turn-name">庄子</span>
-            <span class="turn-time">思考中</span>
-          </div>
-          <div class="bubble bubble-sage" style="max-width:none"><span class="typing"><i></i><i></i><i></i></span></div>
-        </div>
-      </div>
-    </div>
-    <div class="composer">
-      <div class="composer-field is-placeholder">正在论见</div>
-      <button class="composer-send is-stop" aria-label="停止"><span style="display:block;width:10px;height:10px;background:var(--color-bg);border-radius:2px"></span></button>
-    </div>
+<div class="app" id="app"><header class="ly-appbar"><button class="ly-appbar__back" type="button" data-action="back" aria-label="返回"><svg class="od-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M12.5 4.5 7 10l5.5 5.5"></path></svg></button><h2 class="ly-appbar__title">圆桌</h2><span class="ly-appbar__slot"><span class="ly-balance"><span>10,000</span><span class="ly-balance__unit">鱼元</span></span></span></header><div class="scroll" data-export-scroll=""><div class="ly-roster"><span class="ly-roster__stack"><img src="../assets/portraits/sage-3.webp" alt="" width="26" height="26"><img src="../assets/portraits/sage-4.webp" alt="" width="26" height="26"><img src="../assets/portraits/sage-1.webp" alt="" width="26" height="26"><img src="../assets/portraits/sage-6.webp" alt="" width="26" height="26"><img src="../assets/portraits/sage-15.webp" alt="" width="26" height="26"></span><span class="ly-roster__count">阵容 5 位</span><span class="ly-roster__state">正在论见</span></div><div class="ly-thread"><div class="ly-thread__card"><h2>今天的问题</h2><p>一个人怎样才算真的把一件事想清楚了？</p></div><article class="ly-turn"><div class="ly-turn__head"><img class="ly-turn__portrait" src="../assets/portraits/sage-3.webp" alt="孔子" width="76" height="76" loading="lazy"><span class="ly-turn__name">孔子</span><span class="ly-turn__life">前551 — 前479</span><span class="ly-turn__state"></span></div><div class="ly-turn__body">再说第二层：别急着要一个标准答案。先看看问题本身。它从哪里来，你怕的是什么，你要的又是什么。</div></article><article class="ly-turn is-speaking"><div class="ly-turn__head"><img class="ly-turn__portrait" src="../assets/portraits/sage-4.webp" alt="老子" width="76" height="76" loading="lazy"><span class="ly-turn__name">老子</span><span class="ly-turn__life">前571 — 前471</span><span class="ly-turn__state is-speaking">正在说</span></div><div class="ly-turn__body" id="ly-stream">反者道之动。事情走<span class="ly-cursor"></span></div></article><article class="ly-turn"><div class="ly-turn__head"><img class="ly-turn__portrait" src="../assets/portraits/sage-1.webp" alt="苏格拉底" width="76" height="76" loading="lazy"><span class="ly-turn__name">苏格拉底</span><span class="ly-turn__life">前470 — 前399</span><span class="ly-turn__state">思考中</span></div><div class="ly-turn__body"></div></article><article class="ly-turn"><div class="ly-turn__head"><img class="ly-turn__portrait" src="../assets/portraits/sage-6.webp" alt="庄子" width="76" height="76" loading="lazy"><span class="ly-turn__name">庄子</span><span class="ly-turn__life">前369 — 前286</span><span class="ly-turn__state">思考中</span></div><div class="ly-turn__body"></div></article><article class="ly-turn"><div class="ly-turn__head"><img class="ly-turn__portrait" src="../assets/portraits/sage-15.webp" alt="王阳明" width="76" height="76" loading="lazy"><span class="ly-turn__name">王阳明</span><span class="ly-turn__life">1472 — 1529</span><span class="ly-turn__state">思考中</span></div><div class="ly-turn__body"></div></article></div></div><div class="ly-composer"><div class="ly-composer__row"><textarea class="ly-composer__field" id="ly-input" rows="1" maxlength="1000" placeholder="追问，或 @ 一位智者" aria-label="发送"></textarea><button class="ly-iconbtn" type="button" data-action="open-at" aria-label="点名一位智者"><svg class="od-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="2"></circle><path d="M12 10v2.2a2.3 2.3 0 0 0 4.6 0V10a6.6 6.6 0 1 0-2.6 5.2"></path></svg></button><button class="ly-iconbtn ly-iconbtn--stop" type="button" data-action="stop-group" aria-label="停止"><svg class="od-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="5.5" y="5.5" width="9" height="9" rx="1.5"></rect></svg></button></div></div></div>
+
   </div>
 </div>
 </body>

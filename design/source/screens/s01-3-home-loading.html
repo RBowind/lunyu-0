@@ -3,44 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>S01.3 首页 · 智者广场</title>
+<title>S01.3 首页 · 加载态</title>
 <link rel="stylesheet" href="../tokens.css">
 <link rel="stylesheet" href="../components.css">
 <link rel="stylesheet" href="../app.css">
+<link rel="stylesheet" href="../prototype.css">
+<style>
+/* 导出页专用：浮层收进画框；滚动容器交给内层页面自己留白 */
+.frame .od-dialog { position: absolute; }
+.frame .scroll[data-export-scroll] { padding: 0; gap: 0; }
+</style>
 </head>
 <body>
 <div class="doc">
-  <div class="doc-caption"><b>S01.3 · 首页 · 智者广场</b><span>加载态</span></div>
+  <div class="doc-caption"><b>S01.3 · 首页</b><span>加载态</span></div>
   <div class="frame">
-    <div class="statusbar"><span>14:02</span><span class="sig"><i></i><i></i><i></i></span><span class="batt"></span></div>
-    <header class="appbar">
-      <h1 class="appbar-title">论鱼<span class="appbar-sub">濠梁论见</span></h1>
-      <div class="appbar-actions">
-        
-        <button class="btn btn-text" style="width:36px;padding:0;color:var(--color-ink-muted)"><span class="dots"><i></i><i></i><i></i></span></button>
-      </div>
-    </header>
-    <div class="scroll">
-      <div class="page-head">
-        <h2 class="h1">把最伟大的头脑请到同一张桌前</h2>
-        <p class="page-lede">52 位智者。一对一深聊用来想清楚，多智者同桌用来看全面。</p>
-      </div>
-      <div class="ask-box" style="opacity:.5"><span class="hint">先写一句你想聊的话题</span></div>
-      <div class="roundtable-card" style="gap:var(--space-3)">
-        <div class="skeleton skeleton-line w-40" style="height:11px"></div>
-        <div class="skeleton skeleton-line w-60" style="height:20px"></div>
-        <div class="skeleton skeleton-card" style="height:64px"></div>
-      </div>
-      <div class="sage-grid" style="gap:var(--space-5) var(--space-3)">
-        <div class="stack stack-2" style="align-items:center"><div class="skeleton" style="width:80px;height:80px;border-radius:9999px"></div><div class="skeleton skeleton-line" style="width:48px"></div><div class="skeleton skeleton-line" style="width:64px;height:9px"></div></div>
-        <div class="stack stack-2" style="align-items:center"><div class="skeleton" style="width:80px;height:80px;border-radius:9999px"></div><div class="skeleton skeleton-line" style="width:48px"></div><div class="skeleton skeleton-line" style="width:64px;height:9px"></div></div>
-        <div class="stack stack-2" style="align-items:center"><div class="skeleton" style="width:80px;height:80px;border-radius:9999px"></div><div class="skeleton skeleton-line" style="width:48px"></div><div class="skeleton skeleton-line" style="width:64px;height:9px"></div></div>
-        <div class="stack stack-2" style="align-items:center"><div class="skeleton" style="width:80px;height:80px;border-radius:9999px"></div><div class="skeleton skeleton-line" style="width:48px"></div><div class="skeleton skeleton-line" style="width:64px;height:9px"></div></div>
-        <div class="stack stack-2" style="align-items:center"><div class="skeleton" style="width:80px;height:80px;border-radius:9999px"></div><div class="skeleton skeleton-line" style="width:48px"></div><div class="skeleton skeleton-line" style="width:64px;height:9px"></div></div>
-        <div class="stack stack-2" style="align-items:center"><div class="skeleton" style="width:80px;height:80px;border-radius:9999px"></div><div class="skeleton skeleton-line" style="width:48px"></div><div class="skeleton skeleton-line" style="width:64px;height:9px"></div></div>
-      </div>
-      <p class="micro" style="text-align:center">智者墙在加载</p>
-    </div>
+<div class="app" id="app"><header class="ly-appbar ly-appbar--home"><span style="grid-column:1"><img src="../assets/lunyu-logo.png" alt="" width="24" height="24" style="display:block"></span><span class="ly-appbar__title" style="grid-column:2">论鱼</span><span class="ly-appbar__slot" style="grid-column:3"><span class="ly-balance"><span>—</span><span class="ly-balance__unit">鱼元</span></span></span></header><div class="scroll" data-export-scroll=""><div class="ly-page"><section class="ly-home__hero"><h1 class="ly-home__title">把最伟大的头脑请到同一张桌前</h1><p class="ly-home__lede">43 位智者。一对一深聊用来想清楚，多智者同桌用来看全面。</p></section><button class="ly-ask" type="button" data-action="ask"><span class="ly-ask__text">先写一句你想聊的话题</span><span class="ly-ask__arrow"><svg class="od-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M8 4.5 13.5 10 8 15.5"></path></svg></span></button><div class="ly-guestbar"><span class="ly-guestbar__text">还可免费体验 3 次</span><button class="ly-link" type="button" data-action="login">登录</button></div><section class="ly-table"><div class="ly-table__edge"></div><div class="ly-table__card"><h3 class="ly-table__kicker">开一场圆桌</h3><div class="ly-seats"><div class="ly-seats__stack"><img src="../assets/portraits/sage-3.webp" alt="" width="34" height="34"><img src="../assets/portraits/sage-4.webp" alt="" width="34" height="34"><img src="../assets/portraits/sage-1.webp" alt="" width="34" height="34"><img src="../assets/portraits/sage-6.webp" alt="" width="34" height="34"><img src="../assets/portraits/sage-15.webp" alt="" width="34" height="34"></div><span class="ly-seats__count">阵容 5 位</span></div><div class="ly-table__foot"><button class="ly-btn ly-btn--primary" type="button" data-action="group">组一场</button></div></div></section><section class="ly-section"><p class="ly-section__label" style="margin:0 0 12px;font-size:var(--text-caption);color:var(--color-ink-muted)">智者墙在加载</p><div class="ly-wall"><div class="ly-sage"><span class="ly-skeleton ly-skeleton--circle is-breathing"></span><span class="ly-skeleton ly-skeleton--line" style="width:56px"></span></div><div class="ly-sage"><span class="ly-skeleton ly-skeleton--circle is-breathing"></span><span class="ly-skeleton ly-skeleton--line" style="width:56px"></span></div><div class="ly-sage"><span class="ly-skeleton ly-skeleton--circle is-breathing"></span><span class="ly-skeleton ly-skeleton--line" style="width:56px"></span></div><div class="ly-sage"><span class="ly-skeleton ly-skeleton--circle is-breathing"></span><span class="ly-skeleton ly-skeleton--line" style="width:56px"></span></div><div class="ly-sage"><span class="ly-skeleton ly-skeleton--circle is-breathing"></span><span class="ly-skeleton ly-skeleton--line" style="width:56px"></span></div><div class="ly-sage"><span class="ly-skeleton ly-skeleton--circle is-breathing"></span><span class="ly-skeleton ly-skeleton--line" style="width:56px"></span></div><div class="ly-sage"><span class="ly-skeleton ly-skeleton--circle is-breathing"></span><span class="ly-skeleton ly-skeleton--line" style="width:56px"></span></div><div class="ly-sage"><span class="ly-skeleton ly-skeleton--circle is-breathing"></span><span class="ly-skeleton ly-skeleton--line" style="width:56px"></span></div><div class="ly-sage"><span class="ly-skeleton ly-skeleton--circle is-breathing"></span><span class="ly-skeleton ly-skeleton--line" style="width:56px"></span></div></div></section><footer class="ly-foot">内容由模型生成<br>Copyright © 2026 论鱼　沪ICP备2026017465号-2X</footer></div></div></div>
+
   </div>
 </div>
 </body>

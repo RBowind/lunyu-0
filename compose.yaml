@@ -1,0 +1,38 @@
+# 本地测试库：PostgreSQL 跑在容器里，端口、角色与库名跟原先的本机装法一致，
+# 现有连接串不用改。
+#
+#   docker compose up -d        起库
+#   docker compose down         停库（数据在内存里，停了就没了）
+#
+# 集成测试读 TEST_DATABASE_URL，默认连 lunyu_test；
+# 端到端读 LUNYU_E2E_DATABASE_URL，默认连 lunyu_e2e。
+services:
+  postgres:
+    image: postgres:19
+    container_name: lunyu-postgres
+    environment:
+      POSTGRES_USER: born
+      POSTGRES_DB: lunyu_test
+      # 本机测试库没有密码，连接串里也不带密码。
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U born -d lunyu_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    # 数据放内存里：每次起都是干净的新库，迁移与种子从头跑一遍。
+    # 18 起的镜像把数据放在 /var/lib/postgresql 下的版本目录里，内存盘挂在这里。
+    tmpfs:
+      - /var/lib/postgresql
+    command:
+      - postgres
+      - -c
+      - fsync=off
+      - -c
+      - synchronous_commit=off
+      - -c
+      - full_page_writes=off
