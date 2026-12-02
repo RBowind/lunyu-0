@@ -53,6 +53,7 @@ export type ConversationErrorCode =
   | 'invalid-input'
   | 'unauthenticated'
   | 'guest-exhausted'
+  | 'quota-insufficient'
   | 'unavailable'
   | 'invalid-response'
   | 'aborted';

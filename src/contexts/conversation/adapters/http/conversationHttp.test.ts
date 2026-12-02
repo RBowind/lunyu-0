@@ -146,7 +146,7 @@ describe('会话 HTTP 适配器', () => {
         'event: delta\ndata: {"messageId":"m2","text":"你"}\n\n',
         'event: delta\ndata: {"messageId":"m2","text":"好"}\n\n',
         'event: seat_done\ndata: {"messageId":"m2","status":"done","firstTextAt":"2026-12-02T10:00:00Z"}\n\n',
-        'event: round_settled\ndata: {"roundId":"r1","status":"settled","chargedCount":0}\n\n',
+        'event: round_settled\ndata: {"roundId":"r1","status":"settled","chargedCount":1,"balanceFish":9960}\n\n',
       ]),
     );
 
@@ -167,8 +167,28 @@ describe('会话 HTTP 适配器', () => {
       'seat_done',
       'round_settled',
     ]);
+    expect(events.at(-1)).toMatchObject({ type: 'round_settled', chargedCount: 1, balanceFish: 9960 });
     const body = JSON.parse(calls[0]?.init?.body as string) as Record<string, unknown>;
     expect(body).toEqual({ requestId: 'req-1', input: '问一句', trigger: 'question' });
+  });
+
+  it('余额不足一条时映射为 quota-insufficient', async () => {
+    const { port } = makePort(() =>
+      jsonResponse({ code: 'QUOTA_INSUFFICIENT', message: '鱼元余额不足' }, 409),
+    );
+
+    const collect = async () => {
+      for await (const event of port.startRound({
+        conversationId: 'c1',
+        requestId: 'req-1',
+        input: '问一句',
+        signal,
+      })) {
+        void event;
+      }
+    };
+
+    await expect(collect()).rejects.toMatchObject({ code: 'quota-insufficient' });
   });
 
   it('开轮被拒时抛出 ROUND_IN_PROGRESS', async () => {
@@ -195,7 +215,7 @@ describe('续写 HTTP 适配器', () => {
         'event: seat_start\ndata: {"messageId":"m2","seat":1,"sageId":3}\n\n',
         'event: delta\ndata: {"messageId":"m2","text":"问"}\n\n',
         'event: seat_done\ndata: {"messageId":"m2","status":"done","firstTextAt":"2026-12-02T10:00:00Z"}\n\n',
-        'event: round_settled\ndata: {"roundId":"r1","status":"settled","chargedCount":1}\n\n',
+        'event: round_settled\ndata: {"roundId":"r1","status":"settled","chargedCount":1,"balanceFish":9960}\n\n',
       ]),
     );
 
@@ -226,7 +246,7 @@ describe('续写 HTTP 适配器', () => {
   it('就这样吧只发 next，不带应答标识', async () => {
     const { port, calls } = makePort(() =>
       sseResponse([
-        'event: round_settled\ndata: {"roundId":"r1","status":"settled","chargedCount":1}\n\n',
+        'event: round_settled\ndata: {"roundId":"r1","status":"settled","chargedCount":1,"balanceFish":null}\n\n',
       ]),
     );
 

@@ -116,6 +116,21 @@
     text-align: center;
   }
 
+  /* 鱼元不足一条：输入位转虚线，主行动变补额；补额抽屉归议题 16，这里只有入口。 */
+  .ly-composer.is-dashed .ly-composer__note {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    min-height: var(--touch-min);
+    margin: 0;
+    padding: 0 var(--space-4);
+    border: var(--border-hairline) dashed var(--color-accent-line);
+    border-radius: var(--radius-control);
+    background: var(--color-accent-soft);
+    font-size: var(--text-body-2);
+    color: var(--color-ink);
+  }
+
   /* 往顶部翻页的入口与进度：键盘、读屏与触屏都能用同一枚按钮。 */
   .ly-thread__earlier {
     display: flex;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useParams } from 'react-router';
-import { ProfileDialog, useViewer } from '../../account/ui';
+import { ProfileDialog, useRefreshViewer, useViewer } from '../../account/ui';
+import { isQuotaInsufficient } from '../../account/domain/viewer';
 import { useSageDirectory } from '../../catalog/ui/useSageDirectory';
 import { resolvePortrait } from '../../catalog/ui/portraitAssets';
 import type { Sage } from '../../catalog/domain/sage';
@@ -8,6 +9,7 @@ import type { Message } from '../domain/message';
 import type { SeatAssignment } from '../domain/streamEvent';
 import { ConversationAppBar } from './ConversationAppBar';
 import { useConversationMessages } from './useConversation';
+import { QuotaComposer, QuotaDialog } from './QuotaDialog';
 import { useGroupRound, type GroupTurn } from './useGroupRound';
 
 const COMPOSER_PLACEHOLDER = '追问，或 @ 一位智者';
@@ -196,17 +198,28 @@ export function GroupChatPage() {
   const directory = useSageDirectory();
   const messages = useConversationMessages(conversationId);
   const refetchMessages = messages.refetch;
+  const refreshViewer = useRefreshViewer();
+  // 一轮的条数攒到轮末才结算，流式过程中余额不动。
   const onSettled = useCallback(async () => {
-    await refetchMessages();
-  }, [refetchMessages]);
+    await Promise.all([refetchMessages(), refreshViewer()]);
+  }, [refetchMessages, refreshViewer]);
 
-  const { state, send, retry, stop } = useGroupRound({ conversationId, onSettled });
+  const [quotaExhausted, setQuotaExhausted] = useState(false);
+  const onQuotaExhausted = useCallback(() => {
+    setQuotaExhausted(true);
+  }, []);
+  const { state, send, retry, stop } = useGroupRound({
+    conversationId,
+    onSettled,
+    onQuotaExhausted,
+  });
   const [draft, setDraft] = useState('');
   const [hint, setHint] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const autoStarted = useRef(false);
 
   const viewer = useViewer();
+  const quotaInsufficient = isQuotaInsufficient(viewer);
   const profileRequired = viewer !== null && viewer.authed && !viewer.profileCompleted;
   const [profileOpen, setProfileOpen] = useState(false);
   const profileShown = useRef(false);
@@ -237,12 +250,22 @@ export function GroupChatPage() {
   useEffect(() => {
     if (initialTopic === undefined || conversationId === undefined) return;
     if (profileRequired) return;
+    // 余额不足一条时不自动开桌：输入位已经换成补额。
+    if (quotaInsufficient) return;
     if (autoStarted.current || autoStartedConversations.has(conversationId)) return;
     if (!messages.isSuccess || persisted.length > 0) return;
     autoStarted.current = true;
     autoStartedConversations.add(conversationId);
     void send(initialTopic);
-  }, [conversationId, initialTopic, messages.isSuccess, persisted.length, profileRequired, send]);
+  }, [
+    conversationId,
+    initialTopic,
+    messages.isSuccess,
+    persisted.length,
+    profileRequired,
+    quotaInsufficient,
+    send,
+  ]);
 
   useEffect(() => {
     const element = scrollRef.current;
@@ -265,6 +288,7 @@ export function GroupChatPage() {
       setProfileOpen(true);
       return;
     }
+    if (quotaInsufficient) return;
     const text = draft.trim();
     if (text === '') {
       setHint(EMPTY_HINT);
@@ -332,7 +356,10 @@ export function GroupChatPage() {
           {failure !== null && !matchFailed ? (
             <Notice title="这一轮没接住" message={failure.message} />
           ) : null}
-          {persisted.map((message) => {
+          {persisted
+            // 余额不足停下时没轮到或没写出来的座位不留空行。
+            .filter((message) => message.role === 'user' || message.content !== '')
+            .map((message) => {
             if (message.role === 'user') {
               return <MineTurn key={message.id} content={message.content} />;
             }
@@ -347,7 +374,7 @@ export function GroupChatPage() {
                 status={message.status}
               />
             );
-          })}
+            })}
           {streaming
             ? state.turns.map((turn: GroupTurn) => (
                 <GroupTurnView
@@ -372,6 +399,9 @@ export function GroupChatPage() {
       <ConversationAppBar title="圆桌" />
       {body}
       {canCompose ? (
+        quotaInsufficient ? (
+          <QuotaComposer />
+        ) : (
         <div className="ly-composer">
           <div className="ly-composer__row">
             <textarea
@@ -413,6 +443,15 @@ export function GroupChatPage() {
             </p>
           )}
         </div>
+        )
+      ) : null}
+      {quotaExhausted ? (
+        <QuotaDialog
+          kind="group"
+          onClose={() => {
+            setQuotaExhausted(false);
+          }}
+        />
       ) : null}
       {profileOpen ? (
         <ProfileDialog

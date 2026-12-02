@@ -1,8 +1,11 @@
 import { expect, test } from '@playwright/test';
+import { useExitIP } from './fixtures/exit';
 
 test('首页提题后开一轮群聊：匹配定阵容，按座位逐位应答', async ({ page }) => {
   test.setTimeout(180_000);
 
+  // 游客按出口地址计次数；每次跑绑一个独立地址，重复运行不会互相挤掉。
+  await useExitIP(page);
   await page.goto('/');
   await page.locator('.ly-ask').click();
   await expect(page).toHaveURL(/\/group\/new$/);

@@ -72,6 +72,9 @@ function mapHttpError(status: number, code: string | null): ConversationError {
     return new ConversationError('message-not-found', '这条应答不属于本轮');
   }
   if (status === 404) return new ConversationError('not-found', '会话不存在');
+  if (status === 409 && code === 'QUOTA_INSUFFICIENT') {
+    return new ConversationError('quota-insufficient', '鱼元余额不足');
+  }
   if (status === 409 && code === 'ROUND_NOT_PAUSED') {
     return new ConversationError('round-not-paused', '这一轮不在暂停状态');
   }

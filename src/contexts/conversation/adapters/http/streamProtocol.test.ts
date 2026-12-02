@@ -21,9 +21,20 @@ describe('事件流契约校验', () => {
     expect(
       parseStreamEvent({
         event: 'round_settled',
-        data: '{"roundId":"r1","status":"settled","chargedCount":0}',
+        data: '{"roundId":"r1","status":"settled","chargedCount":2,"balanceFish":9920}',
       }),
-    ).toMatchObject({ type: 'round_settled', status: 'settled', chargedCount: 0 });
+    ).toMatchObject({
+      type: 'round_settled',
+      status: 'settled',
+      chargedCount: 2,
+      balanceFish: 9920,
+    });
+    expect(
+      parseStreamEvent({
+        event: 'round_settled',
+        data: '{"roundId":"r1","status":"halted","chargedCount":1,"balanceFish":null}',
+      }),
+    ).toMatchObject({ type: 'round_settled', status: 'halted', chargedCount: 1, balanceFish: null });
     expect(
       parseStreamEvent({ event: 'error', data: '{"code":"UPSTREAM_FAILED","message":"断了"}' }),
     ).toEqual({ type: 'error', code: 'UPSTREAM_FAILED', message: '断了' });

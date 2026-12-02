@@ -6,6 +6,7 @@ import type {
   ConversationPort,
   StartRoundArguments,
 } from '../app/conversation';
+import { ConversationError } from '../app/conversation';
 import type { StreamEvent } from '../domain/streamEvent';
 import { ConversationProvider } from './conversationProvider';
 import { useRoundStream } from './useRoundStream';
@@ -30,6 +31,7 @@ function generator(events: readonly StreamEvent[]): AsyncIterable<StreamEvent> {
 function createPort(options: {
   readonly startEvents?: readonly StreamEvent[];
   readonly continueEvents?: readonly StreamEvent[];
+  readonly startError?: ConversationError;
   readonly onStart?: (arguments_: StartRoundArguments) => void;
   readonly onContinue?: (arguments_: ContinueRoundArguments) => void;
 }): ConversationPort {
@@ -41,7 +43,14 @@ function createPort(options: {
     listMessages: idlePage,
     startRound(arguments_) {
       options.onStart?.(arguments_);
-      return generator(options.startEvents ?? []);
+      const queued = generator(options.startEvents ?? []);
+      if (options.startError === undefined) return queued;
+      const failure = options.startError;
+      return {
+        [Symbol.asyncIterator]() {
+          return { next: () => Promise.reject(failure) };
+        },
+      };
     },
     continueRound(arguments_) {
       options.onContinue?.(arguments_);
@@ -50,15 +59,20 @@ function createPort(options: {
   };
 }
 
-function setup(port: ConversationPort) {
+function setup(
+  port: ConversationPort,
+  callbacks: { readonly onQuotaExhausted?: () => void } = {},
+) {
   const onSettled = vi.fn(() => Promise.resolve());
+  const onQuotaExhausted = callbacks.onQuotaExhausted ?? vi.fn();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <ConversationProvider port={port}>{children}</ConversationProvider>
   );
-  const { result } = renderHook(() => useRoundStream({ conversationId: 'conv-1', onSettled }), {
-    wrapper,
-  });
-  return { result, onSettled };
+  const { result } = renderHook(
+    () => useRoundStream({ conversationId: 'conv-1', onSettled, onQuotaExhausted }),
+    { wrapper },
+  );
+  return { result, onSettled, onQuotaExhausted };
 }
 
 const cutEvents: readonly StreamEvent[] = [
@@ -71,7 +85,13 @@ const cutEvents: readonly StreamEvent[] = [
 const doneEvents: readonly StreamEvent[] = [
   { type: 'delta', messageId: 'reply-1', text: '问的是' },
   { type: 'seat_done', messageId: 'reply-1', status: 'done', firstTextAt: '2026-12-02T10:00:00Z' },
-  { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 1 },
+  { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 1, balanceFish: 9_960 },
+];
+
+const haltedEvents: readonly StreamEvent[] = [
+  { type: 'ack', roundId: 'r1', seq: 1, userMessageId: 'user-1' },
+  { type: 'seat_done', messageId: 'reply-1', status: 'cut', firstTextAt: null },
+  { type: 'round_settled', roundId: 'r1', status: 'halted', chargedCount: 0, balanceFish: 20 },
 ];
 
 describe('useRoundStream', () => {
@@ -146,7 +166,7 @@ describe('useRoundStream', () => {
       createPort({
         startEvents: cutEvents,
         continueEvents: [
-          { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 1 },
+          { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 1, balanceFish: 9_960 },
         ],
         onContinue: (arguments_) => {
           continues.push(
@@ -173,6 +193,39 @@ describe('useRoundStream', () => {
     expect(continues[0]).toEqual({ roundId: 'r1', action: 'next' });
     await waitFor(() => expect(result.current.state.status).toBe('idle'));
     expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it('首字时余额不足：轮末一次性收尾并提示补额，不进暂停态', async () => {
+    const onQuotaExhausted = vi.fn();
+    const { result, onSettled } = setup(createPort({ startEvents: haltedEvents }), {
+      onQuotaExhausted,
+    });
+
+    await act(async () => {
+      await result.current.send('问一句');
+    });
+
+    await waitFor(() => expect(result.current.state.status).toBe('idle'));
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(onQuotaExhausted).toHaveBeenCalledTimes(1);
+    expect(result.current.state.failure).toBeNull();
+  });
+
+  it('开轮被拒于余额不足时直接提示补额，不写对话流错误', async () => {
+    const onQuotaExhausted = vi.fn();
+    const { result, onSettled } = setup(
+      createPort({ startError: new ConversationError('quota-insufficient', '鱼元余额不足') }),
+      { onQuotaExhausted },
+    );
+
+    await act(async () => {
+      await result.current.send('问一句');
+    });
+
+    await waitFor(() => expect(result.current.state.status).toBe('idle'));
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(onQuotaExhausted).toHaveBeenCalledTimes(1);
+    expect(result.current.state.failure).toBeNull();
   });
 
   it('重试再次断流时回到暂停态并保留两次正文', async () => {

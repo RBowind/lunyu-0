@@ -55,9 +55,11 @@ function turnFailure(error: unknown, topic: string): GroupRoundFailure {
 export function useGroupRound({
   conversationId,
   onSettled,
+  onQuotaExhausted,
 }: {
   conversationId: string | undefined;
   onSettled: () => Promise<unknown>;
+  onQuotaExhausted?: () => void;
 }) {
   const port = useConversationPort();
   const [state, setState] = useState<GroupRoundState>(idleState);
@@ -75,6 +77,8 @@ export function useGroupRound({
       setState({ phase: 'matching', topic: text, seats: null, turns: [], failure: null });
 
       let failure: GroupRoundFailure | null = null;
+      let halted = false;
+      let quotaBlocked = false;
       try {
         for await (const event of port.startRound({
           conversationId,
@@ -140,12 +144,19 @@ export function useGroupRound({
                   },
             );
           }
+          if (event.type === 'round_settled' && event.status === 'halted') {
+            halted = true;
+          }
           if (event.type === 'error') {
             failure = { code: event.code, message: event.message, topic: text };
           }
         }
       } catch (error) {
-        if (!isAbortError(error)) failure = turnFailure(error, text);
+        if (error instanceof ConversationError && error.code === 'quota-insufficient') {
+          quotaBlocked = true;
+        } else if (!isAbortError(error)) {
+          failure = turnFailure(error, text);
+        }
       }
 
       // 断开事件流后服务端需要一点时间落定，稍等再取一次历史。
@@ -159,8 +170,10 @@ export function useGroupRound({
         return;
       }
       setState(idleState);
+      // 余额不足：该位中断或服务端没建轮，只提示补额。
+      if (halted || quotaBlocked) onQuotaExhausted?.();
     },
-    [conversationId, onSettled, port],
+    [conversationId, onQuotaExhausted, onSettled, port],
   );
 
   const retry = useCallback(() => {

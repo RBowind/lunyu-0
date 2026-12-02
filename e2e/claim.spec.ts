@@ -1,9 +1,12 @@
 import { expect, test } from '@playwright/test';
+import { useExitIP } from './fixtures/exit';
 
 // 议题 15：游客期间发起的一轮问答，登录后认领到账号，仍在同一智者下可见。
 test('登录后把游客期间发起的会话认领到账号，重复认领不再改挂', async ({ page }) => {
   test.setTimeout(180_000);
 
+  // 游客按出口地址计次数；每次跑绑一个独立地址，重复运行不会互相挤掉。
+  await useExitIP(page);
   await page.goto('/');
   await page.locator('.ly-sage').first().click();
   await expect(page).toHaveURL(/\/sages\/60$/);

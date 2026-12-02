@@ -38,10 +38,10 @@ test('游客登录后补一次资料，再发一轮', async ({ page }) => {
     { polling: 50, timeout: 30_000 },
   );
 
-  // 刷新后账号标识与资料状态都还在，浮层不再出现。
+  // 刷新后账号标识与资料状态都还在，浮层不再出现；这一条应答已经计了 40 鱼元。
   await page.reload();
   await expect(page.getByRole('dialog', { name: '补全资料' })).toHaveCount(0);
-  await expect(page.locator('.ly-balance')).toHaveText('10,000鱼元');
+  await expect(page.locator('.ly-balance')).toHaveText('9,960鱼元');
 });
 
 test('资料没填完就发送会被拦回浮层，不产生请求', async ({ page }) => {
