@@ -151,4 +151,54 @@
     line-height: var(--leading-caption);
     color: var(--color-ink-muted);
   }
+
+  /* 焦点环：组件库只给了 .btn 与 .composer-field，产品层组件统一补 2px 蓝环。
+     输入框在组件层用 :focus 写了 outline:none，utilities 层后到，按同特异性覆盖。 */
+  :focus-visible {
+    outline: var(--border-emphasis) solid var(--color-accent-2);
+    outline-offset: 2px;
+  }
+
+  .ly-composer__field:focus-visible,
+  .ly-topic__field:focus-visible,
+  .ly-sheet__field:focus-visible,
+  .ly-profile__field:focus-visible {
+    outline: var(--border-emphasis) solid var(--color-accent-2);
+    outline-offset: 2px;
+  }
+
+  /* 次级墨压在淡红底或 3% 墨底上只有 4.25:1 / 4.06:1；本色加深到 65% 墨，不换色相。 */
+  .ly-guestbar,
+  .ly-ask.is-dashed {
+    color: color-mix(in srgb, var(--color-ink) 65%, var(--color-bg));
+  }
+
+  /* 警示红压在 6% 红底上只有 4.13:1；文字与单位加深，保留淡红底。 */
+  .ly-balance.is-low,
+  .ly-balance.is-low .ly-balance__unit {
+    color: color-mix(in srgb, var(--color-accent) 85%, var(--color-ink));
+  }
+
+  /* 登录是文字按钮，宽度只有 26px；补到 44×44 触控下限并居中。 */
+  .ly-link {
+    min-width: var(--touch-min);
+    justify-content: center;
+  }
+
+  /* 断流行内按钮在组件层被压到 36 高，补回触控下限。 */
+  .ly-inline .ly-btn {
+    min-height: var(--touch-min);
+  }
+
+  /* 键盘 Tab 到墙的最后一排时，浏览器会把条目贴到视口底边，2px 环会被裁掉 4px；
+     留 8px 滚动余量，焦点环整圈可见。 */
+  .ly-sage {
+    scroll-margin-block: var(--space-2);
+  }
+
+  /* 选中的头像标记原来只换颜色；加勾选符号，让状态不只靠颜色。 */
+  .ly-profile__mark[aria-checked='true']::after {
+    content: ' ✓';
+    font-weight: var(--weight-semibold);
+  }
 }
