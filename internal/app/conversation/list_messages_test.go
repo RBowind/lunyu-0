@@ -112,7 +112,7 @@ var _ = Describe("历史分页", func() {
 
 	It("会话不属于当前归属方时按不存在处理", func() {
 		_, err := use.Execute(context.Background(), app.ListMessagesInput{
-			Owner: conversation.Owner{Type: conversation.OwnerGuest, Key: "device-1"},
+			Owner:          conversation.Owner{Type: conversation.OwnerGuest, Key: "device-1"},
 			ConversationID: "conv-1",
 		})
 

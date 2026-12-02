@@ -7,6 +7,13 @@ export type AckEvent = {
   readonly userMessageId: string;
 };
 
+export type SeatStartEvent = {
+  readonly type: 'seat_start';
+  readonly messageId: string;
+  readonly seat: number;
+  readonly sageId: number;
+};
+
 export type DeltaEvent = {
   readonly type: 'delta';
   readonly messageId: string;
@@ -33,4 +40,10 @@ export type FailureEvent = {
   readonly message: string;
 };
 
-export type StreamEvent = AckEvent | DeltaEvent | SeatDoneEvent | RoundSettledEvent | FailureEvent;
+export type StreamEvent =
+  | AckEvent
+  | SeatStartEvent
+  | DeltaEvent
+  | SeatDoneEvent
+  | RoundSettledEvent
+  | FailureEvent;

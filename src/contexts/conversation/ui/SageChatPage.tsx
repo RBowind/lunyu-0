@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { Link, useParams } from 'react-router';
 import { BalanceBadge, useViewer } from '../../account/ui';
 import { useSageDirectory } from '../../catalog/ui/useSageDirectory';
@@ -83,10 +91,12 @@ function SageTurn({
   sage,
   content,
   status,
+  inline,
 }: {
   sage: Sage;
   content: string;
   status: Message['status'];
+  inline?: ReactNode;
 }) {
   const portrait = resolvePortrait(sage.portraitUrl);
   return (
@@ -103,7 +113,26 @@ function SageTurn({
         <span className="ly-turn__life">{sage.lifeLabel}</span>
       </div>
       <div className="ly-turn__body">{content}</div>
+      {inline}
     </article>
+  );
+}
+
+const CUT_INLINE_TEXT = '已经写出来的部分都保留着。重试会从断的地方接着答。';
+
+function CutInline({ onRetry, onAccept }: { onRetry: () => void; onAccept: () => void }) {
+  return (
+    <div className="ly-inline">
+      <p className="ly-inline__text">{CUT_INLINE_TEXT}</p>
+      <div className="ly-inline__actions">
+        <button className="ly-btn ly-btn--ghost" type="button" onClick={onRetry}>
+          重试
+        </button>
+        <button className="ly-btn ly-btn--quiet" type="button" onClick={onAccept}>
+          就这样吧
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -205,15 +234,22 @@ export function SageChatPage() {
     await refreshLatest();
   }, [refreshLatest]);
 
-  const { state, send, stop } = useRoundStream({ conversationId, onSettled });
+  const { state, send, stop, retry, accept } = useRoundStream({ conversationId, onSettled });
   const [draft, setDraft] = useState('');
   const [hint, setHint] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const pages = messages.data?.pages;
-  const persisted = useMemo(() => mergeMessagePages(pages ?? []), [pages]);
+  const merged = useMemo(() => mergeMessagePages(pages ?? []), [pages]);
+  const persisted = merged.filter(
+    (message) =>
+      state.status === 'idle' ||
+      (message.id !== state.messageId && message.id !== state.userMessageId),
+  );
   const lastPersistedId = persisted.at(-1)?.id ?? null;
   const streaming = state.status === 'streaming';
+  const paused = state.status === 'paused';
+  const active = state.status !== 'idle';
 
   const anchorRef = useRef<{ scrollTop: number; scrollHeight: number; count: number } | null>(null);
 
@@ -224,7 +260,7 @@ export function SageChatPage() {
     if (typeof element.scrollTo === 'function') {
       element.scrollTo({ top: element.scrollHeight });
     }
-  }, [lastPersistedId, state.replyText, streaming]);
+  }, [lastPersistedId, state.replyText, streaming, paused]);
 
   const loadEarlier = () => {
     const element = scrollRef.current;
@@ -341,7 +377,7 @@ export function SageChatPage() {
       </div>
     );
   } else if (sage !== undefined) {
-    const empty = persisted.length === 0 && !streaming;
+    const empty = persisted.length === 0 && !active;
     body = (
       <div className="scroll" ref={scrollRef} onScroll={handleScroll}>
         {empty ? (
@@ -401,10 +437,26 @@ export function SageChatPage() {
                 />
               );
             })}
-            {streaming ? (
+            {active ? (
               <>
                 <MineTurn content={state.userText} />
-                <SageTurn sage={sage} content={state.replyText} status={state.replyStatus} />
+                <SageTurn
+                  sage={sage}
+                  content={state.replyText}
+                  status={state.replyStatus}
+                  inline={
+                    paused ? (
+                      <CutInline
+                        onRetry={() => {
+                          void retry();
+                        }}
+                        onAccept={() => {
+                          void accept();
+                        }}
+                      />
+                    ) : undefined
+                  }
+                />
               </>
             ) : null}
           </div>

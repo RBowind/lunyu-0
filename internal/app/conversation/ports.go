@@ -33,9 +33,11 @@ type Delta struct {
 }
 
 // GenerateRequest 是一次生成所需的人格与输入。
+// Written 是续写前已经保存的正文，生成方从这段正文之后接着写。
 type GenerateRequest struct {
 	Sage    SageProfile
 	Input   string
+	Written string
 	History []conversation.Message
 }
 
@@ -51,8 +53,11 @@ type Repository interface {
 	GetConversation(ctx context.Context, id string) (conversation.Conversation, bool, error)
 
 	FindRoundByRequestID(ctx context.Context, conversationID, requestID string) (conversation.Round, bool, error)
+	GetRound(ctx context.Context, roundID string) (conversation.Round, bool, error)
+	GetMessage(ctx context.Context, messageID string) (conversation.Message, bool, error)
 	HasGeneratingRound(ctx context.Context, conversationID string) (bool, error)
 	CreateRound(ctx context.Context, round conversation.Round, userMessage, reply conversation.Message) (conversation.Round, conversation.Message, conversation.Message, error)
+	ResumeRound(ctx context.Context, roundID, messageID string, at time.Time) error
 	MarkMessageSpeaking(ctx context.Context, messageID string, at time.Time) error
 	AppendMessageText(ctx context.Context, messageID, text string) error
 	FinalizeMessage(ctx context.Context, messageID string, status conversation.MessageStatus) error
@@ -64,6 +69,7 @@ type Repository interface {
 // EventSink 接收一轮里要送往客户端的事件；方法返回错误表示客户端已经断开。
 type EventSink interface {
 	Ack(roundID string, seq int, userMessageID string) error
+	SeatStart(messageID string, seat, sageID int) error
 	Delta(messageID, text string) error
 	SeatDone(messageID string, status conversation.MessageStatus, firstTextAt *time.Time) error
 	RoundSettled(roundID string, status conversation.RoundStatus, chargedCount int) error

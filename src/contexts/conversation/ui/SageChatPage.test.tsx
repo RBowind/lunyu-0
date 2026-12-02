@@ -9,6 +9,7 @@ import { server } from '../../../test/server';
 import {
   ConversationError,
   type ConversationPort,
+  type ContinueRoundArguments,
   type MessagePageQuery,
   type StartRoundArguments,
 } from '../app/conversation';
@@ -46,8 +47,10 @@ function delay(milliseconds: number): Promise<void> {
 type FakePortOptions = {
   readonly messages?: (query?: MessagePageQuery) => MessagePage | Promise<MessagePage>;
   readonly events?: readonly StreamEvent[];
+  readonly continueEvents?: readonly StreamEvent[];
   readonly delayMs?: number;
   readonly onRound?: (arguments_: StartRoundArguments) => void;
+  readonly onContinue?: (arguments_: ContinueRoundArguments) => void;
   readonly onEmit?: (event: StreamEvent) => void;
   readonly onOpen?: (sageId: number) => void;
   readonly onList?: (query?: MessagePageQuery) => void;
@@ -72,6 +75,14 @@ function createFakePort(options: FakePortOptions): ConversationPort {
         await delay(options.delayMs ?? 0);
         if (arguments_.signal.aborted) return;
         options.onEmit?.(event);
+        yield event;
+      }
+    },
+    async *continueRound(arguments_: ContinueRoundArguments): AsyncIterable<StreamEvent> {
+      options.onContinue?.(arguments_);
+      for (const event of options.continueEvents ?? []) {
+        await delay(options.delayMs ?? 0);
+        if (arguments_.signal.aborted) return;
         yield event;
       }
     },
@@ -436,5 +447,203 @@ describe('私聊页', () => {
     expect(await screen.findByText('一个人怎样才算想清楚？')).toBeVisible();
     expect(await screen.findByText('先看清楚问题本身。')).toBeVisible();
     expect(screen.queryByText('你好。')).not.toBeInTheDocument();
+  });
+
+  it('断流后该条下出现说明与两个出口，不自动续写', async () => {
+    const continues: ContinueRoundArguments[] = [];
+    let rounds = 0;
+    renderChat({
+      messages: () => emptyPage(),
+      events: [
+        ackEvent(),
+        ...deltaEvents(['你']),
+        {
+          type: 'seat_done',
+          messageId: 'reply-1',
+          status: 'cut',
+          firstTextAt: '2026-12-02T10:00:00Z',
+        },
+        { type: 'error', code: 'UPSTREAM_FAILED', message: '这一轮没接住，已写的内容都留着。' },
+      ],
+      delayMs: 10,
+      onRound: () => {
+        rounds += 1;
+      },
+      onContinue: (arguments_) => continues.push(arguments_),
+    });
+
+    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    expect(
+      await screen.findByText('已经写出来的部分都保留着。重试会从断的地方接着答。'),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: '重试' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '就这样吧' })).toBeVisible();
+    expect(document.querySelectorAll('.ly-turn')).toHaveLength(1);
+    expect(document.querySelectorAll('.ly-mine')).toHaveLength(1);
+    expect(rounds).toBe(1);
+    expect(continues).toHaveLength(0);
+  });
+
+  it('流内 error 但没有 seat_done 时也给行内说明与两个出口', async () => {
+    renderChat({
+      messages: () => emptyPage(),
+      events: [
+        ackEvent(),
+        ...deltaEvents(['你']),
+        { type: 'error', code: 'UPSTREAM_FAILED', message: '这一轮没接住，已写的内容都留着。' },
+      ],
+      delayMs: 10,
+    });
+
+    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    expect(
+      await screen.findByText('已经写出来的部分都保留着。重试会从断的地方接着答。'),
+    ).toBeVisible();
+  });
+
+  it('重试只续写同一条，不新增气泡也不重发问题', async () => {
+    const continues: ContinueRoundArguments[] = [];
+    let rounds = 0;
+    let completed = false;
+    renderChat({
+      messages: () =>
+        completed
+          ? page([message('问一句', 'user', 'done'), message('你问的是', 'sage', 'done')])
+          : emptyPage(),
+      events: [
+        ackEvent(),
+        ...deltaEvents(['你']),
+        {
+          type: 'seat_done',
+          messageId: 'reply-1',
+          status: 'cut',
+          firstTextAt: '2026-12-02T10:00:00Z',
+        },
+        { type: 'error', code: 'UPSTREAM_FAILED', message: '这一轮没接住，已写的内容都留着。' },
+      ],
+      continueEvents: [
+        { type: 'seat_start', messageId: 'reply-1', seat: 1, sageId: 3 },
+        ...deltaEvents(['问', '的是']),
+        {
+          type: 'seat_done',
+          messageId: 'reply-1',
+          status: 'done',
+          firstTextAt: '2026-12-02T10:00:00Z',
+        },
+        { type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 1 },
+      ],
+      delayMs: 10,
+      onRound: () => {
+        rounds += 1;
+      },
+      onContinue: (arguments_) => {
+        continues.push(arguments_);
+        completed = true;
+      },
+    });
+
+    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+    await userEvent.click(await screen.findByRole('button', { name: '重试' }));
+
+    await waitFor(() => expect(continues).toHaveLength(1));
+    expect(continues[0]).toMatchObject({ roundId: 'r1', action: 'retry', messageId: 'reply-1' });
+    await waitFor(() =>
+      expect(
+        screen.queryByText('已经写出来的部分都保留着。重试会从断的地方接着答。'),
+      ).not.toBeInTheDocument(),
+    );
+    expect(await screen.findByText('你问的是')).toBeVisible();
+    expect(document.querySelectorAll('.ly-turn')).toHaveLength(1);
+    expect(document.querySelectorAll('.ly-mine')).toHaveLength(1);
+    expect(rounds).toBe(1);
+  });
+
+  it('就这样吧后该条定稿、本轮结清，两个出口消失', async () => {
+    const continues: ContinueRoundArguments[] = [];
+    let accepted = false;
+    renderChat({
+      messages: () =>
+        accepted
+          ? page([message('问一句', 'user', 'done'), message('你', 'sage', 'cut')])
+          : emptyPage(),
+      events: [
+        ackEvent(),
+        ...deltaEvents(['你']),
+        {
+          type: 'seat_done',
+          messageId: 'reply-1',
+          status: 'cut',
+          firstTextAt: '2026-12-02T10:00:00Z',
+        },
+        { type: 'error', code: 'UPSTREAM_FAILED', message: '这一轮没接住，已写的内容都留着。' },
+      ],
+      continueEvents: [{ type: 'round_settled', roundId: 'r1', status: 'settled', chargedCount: 1 }],
+      delayMs: 10,
+      onContinue: (arguments_) => {
+        continues.push(arguments_);
+        accepted = true;
+      },
+    });
+
+    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+    await userEvent.click(await screen.findByRole('button', { name: '就这样吧' }));
+
+    await waitFor(() => expect(continues).toHaveLength(1));
+    expect(continues[0]).toMatchObject({ roundId: 'r1', action: 'next' });
+    await waitFor(() =>
+      expect(
+        screen.queryByText('已经写出来的部分都保留着。重试会从断的地方接着答。'),
+      ).not.toBeInTheDocument(),
+    );
+    expect(document.querySelectorAll('.ly-turn')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument();
+  });
+
+  it('重试再次断流时回到暂停说明', async () => {
+    renderChat({
+      messages: () => emptyPage(),
+      events: [
+        ackEvent(),
+        ...deltaEvents(['你']),
+        {
+          type: 'seat_done',
+          messageId: 'reply-1',
+          status: 'cut',
+          firstTextAt: '2026-12-02T10:00:00Z',
+        },
+        { type: 'error', code: 'UPSTREAM_FAILED', message: '这一轮没接住，已写的内容都留着。' },
+      ],
+      continueEvents: [
+        { type: 'seat_start', messageId: 'reply-1', seat: 1, sageId: 3 },
+        ...deltaEvents(['问']),
+        {
+          type: 'seat_done',
+          messageId: 'reply-1',
+          status: 'cut',
+          firstTextAt: '2026-12-02T10:00:00Z',
+        },
+        { type: 'error', code: 'UPSTREAM_FAILED', message: '这一轮没接住，已写的内容都留着。' },
+      ],
+      delayMs: 10,
+    });
+
+    await userEvent.type(await screen.findByRole('textbox', { name: '发送' }), '问一句');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+    await userEvent.click(await screen.findByRole('button', { name: '重试' }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('已经写出来的部分都保留着。重试会从断的地方接着答。'),
+      ).toBeVisible(),
+    );
+    expect(screen.getByRole('button', { name: '重试' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '就这样吧' })).toBeVisible();
+    expect(document.querySelector('.ly-turn__body')?.textContent ?? '').toBe('你问');
   });
 });

@@ -22,21 +22,22 @@ import (
 )
 
 type fakeStore struct {
-	mu             sync.Mutex
-	conversations  map[string]conversation.Conversation
-	latest         conversation.Conversation
-	latestFound    bool
-	roundsByKey    map[string]conversation.Round
-	generating     map[string]string
-	rounds         map[string]conversation.Round
-	messages       map[string]conversation.Message
-	messageOrder   []string
-	list           []conversation.Message
-	listCalls      int
-	finalized      map[string]conversation.MessageStatus
-	paused         []string
-	settled        map[string]conversation.RoundStatus
-	charged        map[string]int
+	mu            sync.Mutex
+	conversations map[string]conversation.Conversation
+	latest        conversation.Conversation
+	latestFound   bool
+	roundsByKey   map[string]conversation.Round
+	generating    map[string]string
+	rounds        map[string]conversation.Round
+	messages      map[string]conversation.Message
+	messageOrder  []string
+	list          []conversation.Message
+	listCalls     int
+	finalized     map[string]conversation.MessageStatus
+	paused        []string
+	settled       map[string]conversation.RoundStatus
+	charged       map[string]int
+	resumed       []string
 }
 
 func newFakeStore() *fakeStore {
@@ -81,6 +82,33 @@ func (s *fakeStore) FindRoundByRequestID(_ context.Context, conversationID, requ
 	defer s.mu.Unlock()
 	item, ok := s.roundsByKey[conversationID+"|"+requestID]
 	return item, ok, nil
+}
+
+func (s *fakeStore) GetRound(_ context.Context, roundID string) (conversation.Round, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, ok := s.rounds[roundID]
+	return item, ok, nil
+}
+
+func (s *fakeStore) GetMessage(_ context.Context, messageID string) (conversation.Message, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, ok := s.messages[messageID]
+	return item, ok, nil
+}
+
+func (s *fakeStore) ResumeRound(_ context.Context, roundID, messageID string, _ time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.resumed = append(s.resumed, roundID)
+	round := s.rounds[roundID]
+	round.Status = conversation.RoundGenerating
+	s.rounds[roundID] = round
+	message := s.messages[messageID]
+	message.Status = conversation.MessageSpeaking
+	s.messages[messageID] = message
+	return nil
 }
 
 func (s *fakeStore) HasGeneratingRound(_ context.Context, conversationID string) (bool, error) {
@@ -203,6 +231,7 @@ func newConversationAPI(store *fakeStore, sages app.SageDirectory, generator app
 		Open:     app.NewOpenConversation(store, sages, fixedClock{}),
 		Messages: app.NewListMessages(store),
 		Rounds:   app.NewStartRound(store, sages, generator, fixedClock{}),
+		Continue: app.NewContinueRound(store, sages, generator, fixedClock{}),
 	}
 	handler := apihandler.NewServerWithConversations(&fakeLister{}, &fakeReady{}, useCases, logger).Handler()
 	return httptest.NewServer(handler)
@@ -511,6 +540,147 @@ var _ = Describe("会话接口", func() {
 		Expect(events[len(events)-1].Data["code"]).To(Equal("UPSTREAM_FAILED"))
 		Expect(store.pauseCount()).To(Equal(1))
 		Expect(store.settledCount()).To(BeZero())
+	})
+
+	It("续写暂停轮按 seat_start、正文、定稿、结清依次送达", func() {
+		at := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+		sageID := 3
+		store.rounds["round-1"] = conversation.Round{
+			ID: "round-1", ConversationID: "conv-1", UserInput: "一个人怎样才算想清楚？",
+			Status: conversation.RoundPaused, ChargedCount: 1,
+		}
+		store.messages["reply-1"] = conversation.Message{
+			ID: "reply-1", ConversationID: "conv-1", RoundID: "round-1",
+			Role: conversation.RoleSage, SageID: &sageID, Content: "你", Status: conversation.MessageCut,
+			FirstTextAt: &at,
+		}
+		before := len(store.messageOrder)
+
+		response, err := postJSON(api.URL+"/api/v1/rounds/round-1/continue",
+			`{"action":"retry","messageId":"reply-1"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusOK))
+		Expect(response.Header.Get("Content-Type")).To(ContainSubstring("text/event-stream"))
+		events, err := readSSE(response)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(events[0].Name).To(Equal("seat_start"))
+		Expect(events[0].Data["messageId"]).To(Equal("reply-1"))
+		Expect(events[0].Data["seat"]).To(BeNumerically("==", 1))
+
+		var text strings.Builder
+		var seatDone map[string]any
+		var settled map[string]any
+		for _, event := range events {
+			switch event.Name {
+			case "delta":
+				text.WriteString(event.Data["text"].(string))
+			case "seat_done":
+				seatDone = event.Data
+			case "round_settled":
+				settled = event.Data
+			}
+		}
+		Expect(events[len(events)-2].Name).To(Equal("seat_done"))
+		Expect(events[len(events)-1].Name).To(Equal("round_settled"))
+		Expect(text.String()).NotTo(BeEmpty())
+		Expect(seatDone["status"]).To(Equal("done"))
+		Expect(seatDone["messageId"]).To(Equal("reply-1"))
+		Expect(settled["status"]).To(Equal("settled"))
+		Expect(settled["chargedCount"]).To(BeNumerically("==", 1))
+		Expect(len(store.messageOrder)).To(Equal(before))
+		Expect(store.resumed).To(Equal([]string{"round-1"}))
+		message := store.snapshotMessage("reply-1")
+		Expect(message.Content).To(Equal("你" + text.String()))
+		Expect(message.Status).To(Equal(conversation.MessageDone))
+	})
+
+	It("就这样吧只结清本轮，应答保持中断", func() {
+		sageID := 3
+		store.rounds["round-1"] = conversation.Round{
+			ID: "round-1", ConversationID: "conv-1", Status: conversation.RoundPaused, ChargedCount: 1,
+		}
+		store.messages["reply-1"] = conversation.Message{
+			ID: "reply-1", ConversationID: "conv-1", RoundID: "round-1",
+			Role: conversation.RoleSage, SageID: &sageID, Content: "你", Status: conversation.MessageCut,
+		}
+		before := len(store.messageOrder)
+
+		response, err := postJSON(api.URL+"/api/v1/rounds/round-1/continue", `{"action":"next"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		events, err := readSSE(response)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(events).To(HaveLen(1))
+		Expect(events[0].Name).To(Equal("round_settled"))
+		Expect(events[0].Data["status"]).To(Equal("settled"))
+		Expect(store.settled["round-1"]).To(Equal(conversation.RoundSettled))
+		Expect(store.resumed).To(BeEmpty())
+		Expect(len(store.messageOrder)).To(Equal(before))
+		Expect(store.snapshotMessage("reply-1").Status).To(Equal(conversation.MessageCut))
+	})
+
+	It("轮不在暂停态时返回 409 ROUND_NOT_PAUSED", func() {
+		store.rounds["round-1"] = conversation.Round{
+			ID: "round-1", ConversationID: "conv-1", Status: conversation.RoundSettled,
+		}
+
+		response, err := postJSON(api.URL+"/api/v1/rounds/round-1/continue", `{"action":"next"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusConflict))
+		var body struct {
+			Code string `json:"code"`
+		}
+		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
+		Expect(body.Code).To(Equal("ROUND_NOT_PAUSED"))
+	})
+
+	It("应答不属于该轮时返回 404 MESSAGE_NOT_FOUND", func() {
+		sageID := 3
+		store.rounds["round-1"] = conversation.Round{
+			ID: "round-1", ConversationID: "conv-1", Status: conversation.RoundPaused,
+		}
+		store.messages["reply-9"] = conversation.Message{
+			ID: "reply-9", RoundID: "round-other", Role: conversation.RoleSage,
+			SageID: &sageID, Status: conversation.MessageCut,
+		}
+
+		response, err := postJSON(api.URL+"/api/v1/rounds/round-1/continue",
+			`{"action":"retry","messageId":"reply-9"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusNotFound))
+		var body struct {
+			Code string `json:"code"`
+		}
+		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
+		Expect(body.Code).To(Equal("MESSAGE_NOT_FOUND"))
+	})
+
+	It("群聊续轮返回 400 UNSUPPORTED_REQUEST", func() {
+		store.conversations["conv-1"] = conversation.Conversation{
+			ID: "conv-1", Kind: conversation.KindGroup,
+			OwnerType: conversation.OwnerAccount, OwnerKey: "demo", Seats: []int{3, 5, 7},
+		}
+		store.rounds["round-1"] = conversation.Round{
+			ID: "round-1", ConversationID: "conv-1", Status: conversation.RoundPaused,
+		}
+
+		response, err := postJSON(api.URL+"/api/v1/rounds/round-1/continue", `{"action":"next"}`, accountHeaders)
+		Expect(err).NotTo(HaveOccurred())
+		defer response.Body.Close()
+
+		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
+		var body struct {
+			Code string `json:"code"`
+		}
+		Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
+		Expect(body.Code).To(Equal("UNSUPPORTED_REQUEST"))
 	})
 
 	It("使用者断开事件流后服务端定稿为中断并暂停", func() {
