@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2" //nolint:revive // Ginkgo 测试 DSL 使用点导入
+	. "github.com/onsi/gomega"    //nolint:revive // Ginkgo 测试 DSL 使用点导入
 
 	apihandler "lunyu/internal/adapter/http"
 	"lunyu/internal/adapter/llm/fake"
@@ -222,7 +222,7 @@ func request(method, url string, body any, headers map[string]string) (int, []by
 	}
 	response, err := http.DefaultClient.Do(req)
 	Expect(err).NotTo(HaveOccurred())
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	raw, err := io.ReadAll(response.Body)
 	Expect(err).NotTo(HaveOccurred())
 	return response.StatusCode, raw
@@ -312,9 +312,9 @@ func scalarInt(query string, args ...any) int {
 }
 
 // scalarInt64 查一个整数余额。
-func scalarInt64(query string, args ...any) int64 {
+func scalarInt64(query string) int64 {
 	var value int64
-	Expect(pool.QueryRow(context.Background(), query, args...).Scan(&value)).To(Succeed())
+	Expect(pool.QueryRow(context.Background(), query).Scan(&value)).To(Succeed())
 	return value
 }
 
@@ -326,17 +326,17 @@ func scalarString(query string, args ...any) string {
 }
 
 // scalarTime 查一个时间值。
-func scalarTime(query string, args ...any) *time.Time {
+func scalarTime(query string) *time.Time {
 	var value *time.Time
-	Expect(pool.QueryRow(context.Background(), query, args...).Scan(&value)).To(Succeed())
+	Expect(pool.QueryRow(context.Background(), query).Scan(&value)).To(Succeed())
 	return value
 }
 
 // login 取回账号并补齐资料，让账号能开轮。
 func login(s *stack, accountRef string) {
-	status, raw := request(http.MethodGet, s.url+"/api/v1/me", nil, accountHeaders(accountRef))
+	status, _ := request(http.MethodGet, s.url+"/api/v1/me", nil, accountHeaders(accountRef))
 	Expect(status).To(Equal(http.StatusOK))
-	status, raw = request(http.MethodPost, s.url+"/api/v1/me/profile",
+	status, raw := request(http.MethodPost, s.url+"/api/v1/me/profile",
 		map[string]string{"nick": "测试者", "avatarMark": "鱼"}, accountHeaders(accountRef))
 	Expect(status).To(Equal(http.StatusOK))
 	Expect(raw).NotTo(BeEmpty())

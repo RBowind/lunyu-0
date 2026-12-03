@@ -150,7 +150,7 @@ func (s *seatStream) streamSeat(
 		},
 	)
 	if err != nil {
-		s.cutSeat(ctx, reply, nil, chargedOf(billing), sink, true)
+		s.cutSeat(ctx, reply, nil, chargedOf(billing), sink)
 		return "", false
 	}
 
@@ -169,12 +169,12 @@ func (s *seatStream) streamSeat(
 			}
 			// 首字超时按「首字前失败」处理：该位定稿中断、本轮暂停。
 			cancelUpstream()
-			s.cutSeat(ctx, reply, nil, chargedOf(billing), sink, true)
+			s.cutSeat(ctx, reply, nil, chargedOf(billing), sink)
 			return "", false
 		case <-totalC:
 			// 整体超时按「连接断开」处理：已写正文保留、该位定稿中断、本轮暂停。
 			cancelUpstream()
-			s.cutSeat(ctx, reply, firstTextAt, chargedOf(billing), sink, true)
+			s.cutSeat(ctx, reply, firstTextAt, chargedOf(billing), sink)
 			return "", false
 		case delta, ok := <-stream:
 			if !ok {
@@ -184,7 +184,7 @@ func (s *seatStream) streamSeat(
 				return written.String(), true
 			}
 			if delta.Err != nil {
-				s.cutSeat(ctx, reply, firstTextAt, chargedOf(billing), sink, true)
+				s.cutSeat(ctx, reply, firstTextAt, chargedOf(billing), sink)
 				return "", false
 			}
 			if delta.Text == "" {
@@ -197,7 +197,7 @@ func (s *seatStream) streamSeat(
 					charged, err := s.billing.ChargeAnswer(ctx, billing.accountRef, billing.roundID, reply.ID, at)
 					if err != nil {
 						cancelUpstream()
-						s.cutSeat(ctx, reply, nil, chargedOf(billing), sink, true)
+						s.cutSeat(ctx, reply, nil, chargedOf(billing), sink)
 						return "", false
 					}
 					if !charged {
@@ -209,7 +209,7 @@ func (s *seatStream) streamSeat(
 				}
 				if err := s.repository.MarkMessageSpeaking(ctx, reply.ID, at); err != nil {
 					cancelUpstream()
-					s.cutSeat(ctx, reply, nil, chargedOf(billing), sink, true)
+					s.cutSeat(ctx, reply, nil, chargedOf(billing), sink)
 					return "", false
 				}
 				firstTextAt = &at
@@ -219,7 +219,7 @@ func (s *seatStream) streamSeat(
 			}
 			if err := s.repository.AppendMessageText(ctx, reply.ID, delta.Text); err != nil {
 				cancelUpstream()
-				s.cutSeat(ctx, reply, firstTextAt, chargedOf(billing), sink, true)
+				s.cutSeat(ctx, reply, firstTextAt, chargedOf(billing), sink)
 				return "", false
 			}
 			written.WriteString(delta.Text)
@@ -240,11 +240,11 @@ func (s *seatStream) finishSeat(
 	sink EventSink,
 ) bool {
 	if firstTextAt == nil {
-		s.cutSeat(ctx, reply, nil, charged, sink, true)
+		s.cutSeat(ctx, reply, nil, charged, sink)
 		return false
 	}
 	if err := s.repository.FinalizeMessage(ctx, reply.ID, conversation.MessageDone); err != nil {
-		s.cutSeat(ctx, reply, firstTextAt, charged, sink, true)
+		s.cutSeat(ctx, reply, firstTextAt, charged, sink)
 		return false
 	}
 	if err := sink.SeatDone(reply.ID, conversation.MessageDone, firstTextAt); err != nil {
@@ -284,20 +284,16 @@ func (s *seatStream) cutSeat(
 	firstTextAt *time.Time,
 	charged int,
 	sink EventSink,
-	notify bool,
-) bool {
+) {
 	s.abort(ctx, []conversation.Message{reply}, reply.RoundID, charged)
 	if err := sink.SeatDone(reply.ID, conversation.MessageCut, firstTextAt); err != nil {
-		return false
+		return
 	}
 	// 这一位没说完就是本轮暂停：在 seat_done(cut) 之后补一帧 round_paused，流在此结束。
 	if err := sink.RoundPaused(reply.RoundID, reply.ID); err != nil {
-		return false
+		return
 	}
-	if notify {
-		s.fail(sink, "UPSTREAM_FAILED", "这一轮没接住，已写的内容都留着。")
-	}
-	return false
+	s.fail(sink, "UPSTREAM_FAILED", "这一轮没接住，已写的内容都留着。")
 }
 
 func (s *seatStream) fail(sink EventSink, code, message string) {

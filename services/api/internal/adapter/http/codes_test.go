@@ -9,8 +9,8 @@ import (
 	"net/http/httptest"
 	"time"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2" //nolint:revive // Ginkgo 测试 DSL 使用点导入
+	. "github.com/onsi/gomega"    //nolint:revive // Ginkgo 测试 DSL 使用点导入
 
 	apihandler "lunyu/internal/adapter/http"
 	walletapp "lunyu/internal/app/wallet"
@@ -84,7 +84,7 @@ var _ = Describe("POST /api/v1/codes/redeem", func() {
 
 		response, err := postJSON(api.URL+"/api/v1/codes/redeem", `{"code":" invite-1 "}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 		var body struct {
@@ -108,7 +108,7 @@ var _ = Describe("POST /api/v1/codes/redeem", func() {
 
 		response, err := postJSON(api.URL+"/api/v1/codes/redeem", `{"code":"NOPE"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusNotFound))
 		Expect(errorCodeOf(response)).To(Equal("CODE_INVALID"))
@@ -123,7 +123,7 @@ var _ = Describe("POST /api/v1/codes/redeem", func() {
 
 		response, err := postJSON(api.URL+"/api/v1/codes/redeem", `{"code":"USED-1"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusConflict))
 		Expect(errorCodeOf(response)).To(Equal("CODE_USED"))
@@ -136,7 +136,7 @@ var _ = Describe("POST /api/v1/codes/redeem", func() {
 
 		response, err := postJSON(api.URL+"/api/v1/codes/redeem", `{"code":"   "}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusNotFound))
 		Expect(errorCodeOf(response)).To(Equal("CODE_INVALID"))
@@ -151,7 +151,7 @@ var _ = Describe("POST /api/v1/codes/redeem", func() {
 		response, err := postJSON(api.URL+"/api/v1/codes/redeem", `{"code":"INVITE-1"}`,
 			map[string]string{"X-Guest-Id": "guest-1", "Content-Type": "application/json"})
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusUnauthorized))
 		Expect(errorCodeOf(response)).To(Equal("UNAUTHENTICATED"))
@@ -168,17 +168,17 @@ var _ = Describe("POST /api/v1/codes/redeem", func() {
 
 		first, err := postJSON(api.URL+"/api/v1/codes/redeem", `{"code":"R-1"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer first.Body.Close()
+		defer func() { _ = first.Body.Close() }()
 		Expect(first.StatusCode).To(Equal(http.StatusOK))
 
 		second, err := postJSON(api.URL+"/api/v1/codes/redeem", `{"code":"R-2"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer second.Body.Close()
+		defer func() { _ = second.Body.Close() }()
 		Expect(second.StatusCode).To(Equal(http.StatusTooManyRequests))
 		Expect(errorCodeOf(second)).To(Equal("RATE_LIMITED"))
 		Expect(repository.calls).To(HaveLen(1))
 	})
-});
+})
 
 var _ = Describe("RedeemLimiter", func() {
 	It("窗口过去后重新计数", func() {
@@ -199,4 +199,4 @@ var _ = Describe("RedeemLimiter", func() {
 		Expect(limiter.Allow("acc-2", "10.0.0.1")).To(BeFalse())
 		Expect(limiter.Allow("acc-2", "10.0.0.2")).To(BeTrue())
 	})
-});
+})

@@ -62,6 +62,13 @@ export default tseslint.config(
     },
   },
   {
+    files: ['e2e/perf*.spec.ts'],
+    rules: {
+      // 500 条消息布局完成后再采样滚动帧；固定等待是测量窗口的一部分。
+      'playwright/no-wait-for-timeout': 'off',
+    },
+  },
+  {
     files: ['vite.config.ts', 'playwright.config.ts'],
     languageOptions: {
       globals: { ...globals.node },

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2" //nolint:revive // Ginkgo 测试 DSL 使用点导入
+	. "github.com/onsi/gomega"    //nolint:revive // Ginkgo 测试 DSL 使用点导入
 
 	apihandler "lunyu/internal/adapter/http"
 	accountapp "lunyu/internal/app/account"
@@ -109,7 +109,7 @@ var _ = Describe("GET /api/v1/me", func() {
 
 		response, err := getWithHeaders(api.URL+"/api/v1/me", accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 
 		var body struct {
@@ -138,7 +138,7 @@ var _ = Describe("GET /api/v1/me", func() {
 
 		response, err := getWithHeaders(api.URL+"/api/v1/me", accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		var body struct {
 			ProfileCompleted bool `json:"profileCompleted"`
@@ -157,7 +157,7 @@ var _ = Describe("GET /api/v1/me", func() {
 
 		response, err := getWithHeaders(api.URL+"/api/v1/me", map[string]string{"X-Guest-Id": "device-1"})
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 
 		var body struct {
@@ -182,7 +182,7 @@ var _ = Describe("GET /api/v1/me", func() {
 
 		response, err := getWithHeaders(api.URL+"/api/v1/me", nil)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		Expect(response.StatusCode).To(Equal(http.StatusUnauthorized))
 	})
 })
@@ -200,7 +200,7 @@ var _ = Describe("POST /api/v1/me/profile", func() {
 		response, err := postJSON(api.URL+"/api/v1/me/profile",
 			"{\"nick\":\"  阿鱼 \",\"avatarMark\":\"灯\"}", accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 
 		var body struct {
@@ -221,7 +221,7 @@ var _ = Describe("POST /api/v1/me/profile", func() {
 		response, err := postJSON(api.URL+"/api/v1/me/profile",
 			"{\"nick\":\"   \",\"avatarMark\":\"鱼\"}", accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 		Expect(errorCodeOf(response)).To(Equal("INVALID_PROFILE"))
 		Expect(repository.updateCalls).To(BeZero())
@@ -236,7 +236,7 @@ var _ = Describe("POST /api/v1/me/profile", func() {
 		response, err := postJSON(api.URL+"/api/v1/me/profile",
 			"{\"nick\":\""+nicked+"\",\"avatarMark\":\"鱼\"}", accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 		Expect(errorCodeOf(response)).To(Equal("INVALID_PROFILE"))
 	})
@@ -249,7 +249,7 @@ var _ = Describe("POST /api/v1/me/profile", func() {
 		response, err := postJSON(api.URL+"/api/v1/me/profile",
 			"{\"nick\":\"阿鱼\",\"avatarMark\":\"星\"}", accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 	})
 
@@ -262,7 +262,7 @@ var _ = Describe("POST /api/v1/me/profile", func() {
 			"{\"nick\":\"阿鱼\",\"avatarMark\":\"鱼\"}",
 			map[string]string{"X-Guest-Id": "device-1", "Content-Type": "application/json"})
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		Expect(response.StatusCode).To(Equal(http.StatusUnauthorized))
 		Expect(repository.updateCalls).To(BeZero())
 	})

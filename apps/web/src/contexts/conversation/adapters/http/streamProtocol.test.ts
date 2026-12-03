@@ -34,7 +34,12 @@ describe('事件流契约校验', () => {
         event: 'round_settled',
         data: '{"roundId":"r1","status":"halted","chargedCount":1,"balanceFish":null}',
       }),
-    ).toMatchObject({ type: 'round_settled', status: 'halted', chargedCount: 1, balanceFish: null });
+    ).toMatchObject({
+      type: 'round_settled',
+      status: 'halted',
+      chargedCount: 1,
+      balanceFish: null,
+    });
     expect(
       parseStreamEvent({
         event: 'round_paused',
@@ -68,7 +73,9 @@ describe('事件流契约校验', () => {
   });
 
   it('未知事件被忽略，方便以后加事件', () => {
-    expect(parseStreamEvent({ event: 'heartbeat', data: '{"at":"2026-12-02T10:00:00Z"}' })).toBeNull();
+    expect(
+      parseStreamEvent({ event: 'heartbeat', data: '{"at":"2026-12-02T10:00:00Z"}' }),
+    ).toBeNull();
   });
 
   it('round_paused 缺少标识时判为响应不符合契约', () => {

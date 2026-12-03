@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2" //nolint:revive // Ginkgo 测试 DSL 使用点导入
+	. "github.com/onsi/gomega"    //nolint:revive // Ginkgo 测试 DSL 使用点导入
 
 	"lunyu/internal/adapter/postgres"
 )

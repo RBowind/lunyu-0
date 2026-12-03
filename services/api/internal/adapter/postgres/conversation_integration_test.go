@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2" //nolint:revive // Ginkgo 测试 DSL 使用点导入
+	. "github.com/onsi/gomega"    //nolint:revive // Ginkgo 测试 DSL 使用点导入
 
 	"lunyu/internal/adapter/postgres"
 	app "lunyu/internal/app/conversation"
@@ -202,7 +202,7 @@ var _ = Describe("会话存储", func() {
 	})
 
 	It("65 条消息按 30/30/5 翻完，无重复无跳过", func(ctx SpecContext) {
-		item := newSingleConversation("dev:demo", 3)
+		item := newSingleConversation("dev:demo", 4)
 		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
 		seedMessages(ctx, item.ID, 65)
 

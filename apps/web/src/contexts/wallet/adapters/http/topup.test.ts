@@ -14,8 +14,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 function createPort(handler: (url: string, init?: RequestInit) => Promise<Response>) {
   const calls: Recorded[] = [];
   const fetchImpl = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-    const url =
-      typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     calls.push({ url, init });
     return handler(url, init);
   });

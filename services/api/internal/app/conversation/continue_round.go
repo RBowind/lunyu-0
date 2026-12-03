@@ -83,7 +83,7 @@ func (uc *ContinueRound) Execute(ctx context.Context, input ContinueRoundInput, 
 	case conversation.KindSingle:
 		return uc.executeSingle(ctx, item, round, input, sink)
 	case conversation.KindGroup:
-		return uc.executeGroup(ctx, item, round, input, sink)
+		return uc.executeGroup(ctx, round, input, sink)
 	default:
 		return ErrUnsupportedKind
 	}
@@ -147,7 +147,6 @@ func (uc *ContinueRound) executeSingle(
 // executeGroup 在暂停轮上续写或跳过中断的一位，再按座位顺序跑完余下座位。
 func (uc *ContinueRound) executeGroup(
 	ctx context.Context,
-	item conversation.Conversation,
 	round conversation.Round,
 	input ContinueRoundInput,
 	sink EventSink,

@@ -56,7 +56,13 @@ describe('GET /api/v1/me', () => {
   it('游客带游客标识请求，余额为 null', async () => {
     const requests: Request[] = [];
     const port = portWith(
-      () => jsonResponse({ authed: false, balanceFish: null, guestRemaining: 2, profileCompleted: false }),
+      () =>
+        jsonResponse({
+          authed: false,
+          balanceFish: null,
+          guestRemaining: 2,
+          profileCompleted: false,
+        }),
       { kind: 'guest', guestId: 'device-1' },
       requests,
     );
@@ -74,10 +80,10 @@ describe('GET /api/v1/me', () => {
   });
 
   it('响应不符合契约时报 invalid-response', async () => {
-    const port = portWith(
-      () => jsonResponse({ authed: true }),
-      { kind: 'account', accountRef: 'acc-1' },
-    );
+    const port = portWith(() => jsonResponse({ authed: true }), {
+      kind: 'account',
+      accountRef: 'acc-1',
+    });
 
     await expect(port.read(new AbortController().signal)).rejects.toMatchObject({
       code: 'invalid-response',
@@ -102,10 +108,10 @@ describe('POST /api/v1/me/profile', () => {
   });
 
   it('资料不合法时抛 invalid-profile', async () => {
-    const port = portWith(
-      () => jsonResponse({ code: 'INVALID_PROFILE' }, 400),
-      { kind: 'account', accountRef: 'acc-1' },
-    );
+    const port = portWith(() => jsonResponse({ code: 'INVALID_PROFILE' }, 400), {
+      kind: 'account',
+      accountRef: 'acc-1',
+    });
 
     await expect(
       port.saveProfile({ nick: '', avatarMark: '鱼' }, new AbortController().signal),

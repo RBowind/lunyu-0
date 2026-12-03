@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2" //nolint:revive // Ginkgo 测试 DSL 使用点导入
+	. "github.com/onsi/gomega"    //nolint:revive // Ginkgo 测试 DSL 使用点导入
 
 	apihandler "lunyu/internal/adapter/http"
 	"lunyu/internal/adapter/llm/fake"
@@ -581,7 +581,7 @@ var _ = Describe("会话接口", func() {
 	It("没有会话时新建并按归属方与智者返回", func() {
 		response, err := postJSON(api.URL+"/api/v1/conversations", `{"kind":"single","sageId":3}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 		var body struct {
@@ -603,7 +603,7 @@ var _ = Describe("会话接口", func() {
 		_ = first.Body.Close()
 		second, err := postJSON(api.URL+"/api/v1/conversations", `{"kind":"single","sageId":3}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer second.Body.Close()
+		defer func() { _ = second.Body.Close() }()
 
 		var body struct {
 			Created bool `json:"created"`
@@ -621,7 +621,7 @@ var _ = Describe("会话接口", func() {
 
 		response, err := postJSON(api.URL+"/api/v1/conversations", `{"kind":"single","sageId":99}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusNotFound))
 		var body struct {
@@ -634,7 +634,7 @@ var _ = Describe("会话接口", func() {
 	It("没有凭证也没有游客标识时返回 401", func() {
 		response, err := postJSON(api.URL+"/api/v1/conversations", `{"kind":"single","sageId":3}`, nil)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusUnauthorized))
 	})
@@ -643,7 +643,7 @@ var _ = Describe("会话接口", func() {
 		response, err := postJSON(api.URL+"/api/v1/conversations", `{"kind":"single","sageId":3}`,
 			map[string]string{"X-Guest-Id": "device-1"})
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		var body struct {
 			ConversationID string `json:"conversationId"`
 		}
@@ -666,7 +666,7 @@ var _ = Describe("会话接口", func() {
 		request.Header.Set("Authorization", "Bearer dev:demo")
 		response, err := http.DefaultClient.Do(request)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 		var body struct {
@@ -695,7 +695,7 @@ var _ = Describe("会话接口", func() {
 		request.Header.Set("Authorization", "Bearer dev:demo")
 		response, err := http.DefaultClient.Do(request)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 		var body map[string]any
@@ -709,7 +709,7 @@ var _ = Describe("会话接口", func() {
 		request.Header.Set("Authorization", "Bearer dev:other")
 		response, err := http.DefaultClient.Do(request)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusNotFound))
 	})
@@ -718,7 +718,7 @@ var _ = Describe("会话接口", func() {
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
 			`{"requestId":"req-1","input":"一个人怎样才算想清楚？","trigger":"question"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 		Expect(response.Header.Get("Content-Type")).To(ContainSubstring("text/event-stream"))
@@ -756,7 +756,7 @@ var _ = Describe("会话接口", func() {
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
 			`{"requestId":"req-1","input":"再问一次"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusConflict))
 		var body struct {
@@ -772,7 +772,7 @@ var _ = Describe("会话接口", func() {
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
 			`{"requestId":"req-2","input":"再问一次"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusConflict))
 	})
@@ -792,7 +792,7 @@ var _ = Describe("会话接口", func() {
 		response, err := postJSON(lowAPI.URL+"/api/v1/conversations/conv-1/rounds",
 			`{"requestId":"req-1","input":"一个人怎样才算想清楚？","trigger":"question"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusConflict))
 		var body struct {
@@ -822,7 +822,7 @@ var _ = Describe("会话接口", func() {
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
 			"{\"requestId\":\"req-profile\",\"input\":\"还没填资料\"}", accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusForbidden))
 		var body struct {
@@ -837,7 +837,7 @@ var _ = Describe("会话接口", func() {
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
 			`{"requestId":"req-3","input":"   "}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 	})
@@ -853,7 +853,7 @@ var _ = Describe("会话接口", func() {
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
 			`{"requestId":"req-4","input":"会失败的一问"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		events, err := readSSE(response)
 		Expect(err).NotTo(HaveOccurred())
 
@@ -885,7 +885,7 @@ var _ = Describe("会话接口", func() {
 		response, err := postJSON(api.URL+"/api/v1/rounds/round-1/continue",
 			`{"action":"retry","messageId":"reply-1"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 		Expect(response.Header.Get("Content-Type")).To(ContainSubstring("text/event-stream"))
@@ -935,7 +935,7 @@ var _ = Describe("会话接口", func() {
 
 		response, err := postJSON(api.URL+"/api/v1/rounds/round-1/continue", `{"action":"next"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		events, err := readSSE(response)
 		Expect(err).NotTo(HaveOccurred())
@@ -955,7 +955,7 @@ var _ = Describe("会话接口", func() {
 
 		response, err := postJSON(api.URL+"/api/v1/rounds/round-1/continue", `{"action":"next"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusConflict))
 		var body struct {
@@ -978,7 +978,7 @@ var _ = Describe("会话接口", func() {
 		response, err := postJSON(api.URL+"/api/v1/rounds/round-1/continue",
 			`{"action":"retry","messageId":"reply-9"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusNotFound))
 		var body struct {
@@ -1020,7 +1020,7 @@ var _ = Describe("会话接口", func() {
 		response, err := postJSON(api.URL+"/api/v1/rounds/round-1/continue",
 			`{"action":"retry","messageId":"reply-2"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 		events, err := readSSE(response)
@@ -1063,7 +1063,7 @@ var _ = Describe("会话接口", func() {
 
 		response, err := postJSON(api.URL+"/api/v1/rounds/round-1/continue", `{"action":"next"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 		events, err := readSSE(response)
@@ -1169,7 +1169,7 @@ var _ = Describe("游客次数接口", func() {
 			`{"requestId":"req-1","input":"一个人怎样才算想清楚？"}`,
 			map[string]string{"X-Guest-Id": "device-1", "X-Forwarded-For": "203.0.113.9, 10.0.0.1"})
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 		events, err := readSSE(response)
@@ -1186,7 +1186,7 @@ var _ = Describe("游客次数接口", func() {
 			`{"requestId":"req-2","input":"出口用真实地址"}`,
 			map[string]string{"X-Guest-Id": "device-1", "X-Real-IP": "198.51.100.7"})
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		_, err = readSSE(response)
 		Expect(err).NotTo(HaveOccurred())
 
@@ -1201,7 +1201,7 @@ var _ = Describe("游客次数接口", func() {
 			`{"requestId":"req-3","input":"第四问"}`,
 			map[string]string{"X-Guest-Id": "device-1"})
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusForbidden))
 		var body struct {
@@ -1219,7 +1219,7 @@ var _ = Describe("游客次数接口", func() {
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
 			`{"requestId":"req-4","input":"账号问一句"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		_, err = readSSE(response)
 		Expect(err).NotTo(HaveOccurred())
 
@@ -1307,7 +1307,7 @@ var _ = Describe("群聊接口", func() {
 	It("群聊新建返回 created 且阵容为空", func() {
 		response, err := postJSON(api.URL+"/api/v1/conversations", `{"kind":"group"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 		var body map[string]any
@@ -1322,7 +1322,7 @@ var _ = Describe("群聊接口", func() {
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-group/rounds",
 			`{"requestId":"req-1","input":"一个人怎样才算真的把一件事想清楚了？"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 		events, err := readSSE(response)
@@ -1416,7 +1416,7 @@ var _ = Describe("群聊接口", func() {
 		response, err := postJSON(lowAPI.URL+"/api/v1/conversations/conv-group/rounds",
 			`{"requestId":"req-1","input":"一个人怎样才算真的把一件事想清楚了？"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 		events, err := readSSE(response)
@@ -1458,7 +1458,7 @@ var _ = Describe("群聊接口", func() {
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-group/rounds",
 			`{"requestId":"req-empty","input":"一个人怎样才算真的把一件事想清楚了？"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusUnprocessableEntity))
 		var body map[string]any
@@ -1481,7 +1481,7 @@ var _ = Describe("群聊接口", func() {
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-group/rounds",
 			`{"requestId":"req-followup","input":"那要怎么做到？","trigger":"followup"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 		events, err := readSSE(response)
@@ -1524,7 +1524,7 @@ var _ = Describe("群聊接口", func() {
 			`{"requestId":"req-mention","input":"老子，你怎么看？","trigger":"mention","mentionSageId":4}`,
 			accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 		events, err := readSSE(response)
@@ -1566,7 +1566,7 @@ var _ = Describe("群聊接口", func() {
 			`{"requestId":"req-mention","input":"庄子，你怎么看？","trigger":"mention","mentionSageId":6}`,
 			accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 		var body map[string]any
@@ -1588,7 +1588,7 @@ var _ = Describe("群聊接口", func() {
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-group/rounds",
 			`{"requestId":"req-mention","input":"你怎么看？","trigger":"mention"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 		var body map[string]any
@@ -1604,7 +1604,7 @@ var _ = Describe("群聊接口", func() {
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-1/rounds",
 			`{"requestId":"req-followup","input":"那要怎么做到？","trigger":"followup"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 		var body map[string]any

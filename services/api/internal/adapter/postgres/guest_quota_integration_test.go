@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2" //nolint:revive // Ginkgo 测试 DSL 使用点导入
+	. "github.com/onsi/gomega"    //nolint:revive // Ginkgo 测试 DSL 使用点导入
 
 	"lunyu/internal/adapter/postgres"
 	app "lunyu/internal/app/conversation"
@@ -26,9 +26,9 @@ func guestDeviceUsed(ctx context.Context, deviceID string) int {
 	return used
 }
 
-func guestIPUsed(ctx context.Context, ip string) int {
+func guestIPUsed(ctx context.Context) int {
 	var used int
-	Expect(pool.QueryRow(ctx, "select free_used from guest_ip_usage where ip = $1::inet", ip).Scan(&used)).To(Succeed())
+	Expect(pool.QueryRow(ctx, "select free_used from guest_ip_usage where ip = '203.0.113.9'::inet").Scan(&used)).To(Succeed())
 	return used
 }
 
@@ -52,7 +52,7 @@ var _ = Describe("游客次数存储", func() {
 
 		Expect(errors.Is(err, app.ErrGuestExhausted)).To(BeTrue())
 		Expect(guestDeviceUsed(ctx, "device-1")).To(Equal(3))
-		Expect(guestIPUsed(ctx, "203.0.113.9")).To(Equal(3))
+		Expect(guestIPUsed(ctx)).To(Equal(3))
 	})
 
 	It("换设备标识但同一出口仍按出口计数", func(ctx SpecContext) {
@@ -63,7 +63,7 @@ var _ = Describe("游客次数存储", func() {
 		err := guestQuotaRepo().Consume(ctx, "device-2", ip1, base)
 
 		Expect(errors.Is(err, app.ErrGuestExhausted)).To(BeTrue())
-		Expect(guestIPUsed(ctx, "203.0.113.9")).To(Equal(3))
+		Expect(guestIPUsed(ctx)).To(Equal(3))
 	})
 
 	It("同一设备换出口仍按设备计数", func(ctx SpecContext) {
@@ -135,7 +135,7 @@ var _ = Describe("游客次数存储", func() {
 		Expect(applied).To(Equal(1))
 		Expect(conflicts).To(Equal(1))
 		Expect(guestDeviceUsed(ctx, "device-race")).To(Equal(1))
-		Expect(guestIPUsed(ctx, "203.0.113.9")).To(Equal(1))
+		Expect(guestIPUsed(ctx)).To(Equal(1))
 		Expect(countRows(ctx, "rounds")).To(Equal(1))
 	})
 
@@ -163,7 +163,7 @@ var _ = Describe("游客次数存储", func() {
 
 		Expect(guestQuotaRepo().Consume(ctx, "device-2", ip1, base)).To(Succeed())
 
-		Expect(guestIPUsed(ctx, "203.0.113.9")).To(Equal(1))
+		Expect(guestIPUsed(ctx)).To(Equal(1))
 		var windowStart time.Time
 		Expect(pool.QueryRow(ctx,
 			"select window_started_at from guest_ip_usage where ip = $1::inet", "203.0.113.9",
@@ -181,6 +181,6 @@ var _ = Describe("游客次数存储", func() {
 		var devices int
 		Expect(pool.QueryRow(ctx, "select count(*) from guest_devices where device_id = $1", "device-2").Scan(&devices)).To(Succeed())
 		Expect(devices).To(BeZero())
-		Expect(guestIPUsed(ctx, "203.0.113.9")).To(Equal(3))
+		Expect(guestIPUsed(ctx)).To(Equal(3))
 	})
 })

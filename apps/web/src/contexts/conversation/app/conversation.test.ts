@@ -3,7 +3,14 @@ import type { Message, MessagePage } from '../domain/message';
 import { mergeMessagePages } from './conversation';
 
 function message(seq: number): Message {
-  return { id: `m-${String(seq)}`, seq, role: 'user', sageId: null, content: `第${String(seq)}条`, status: 'done' };
+  return {
+    id: `m-${String(seq)}`,
+    seq,
+    role: 'user',
+    sageId: null,
+    content: `第${String(seq)}条`,
+    status: 'done',
+  };
 }
 
 function page(items: readonly Message[], hasMore: boolean, nextBefore: number | null): MessagePage {

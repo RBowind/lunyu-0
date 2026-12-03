@@ -2,12 +2,11 @@ package account_test
 
 import (
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2" //nolint:revive // Ginkgo 测试 DSL 使用点导入
+	. "github.com/onsi/gomega"    //nolint:revive // Ginkgo 测试 DSL 使用点导入
 
 	accountapp "lunyu/internal/app/account"
 	"lunyu/internal/domain/account"
@@ -38,7 +37,7 @@ func newFakeRepository() *fakeRepository {
 	}
 }
 
-func (f *fakeRepository) Provision(_ context.Context, accountRef string, now time.Time) (account.Account, int64, error) {
+func (f *fakeRepository) Provision(_ context.Context, accountRef string, _ time.Time) (account.Account, int64, error) {
 	f.provisionCalls++
 	f.lastRef = accountRef
 	if f.err != nil {
@@ -76,5 +75,3 @@ func ensureAccount(repository accountapp.Repository) *accountapp.EnsureAccount {
 func completeProfile(repository accountapp.Repository) *accountapp.CompleteProfile {
 	return accountapp.NewCompleteProfile(repository, fakeClock{now: testNow})
 }
-
-func mustNotHappen() string { return fmt.Sprintf("不应发生：%d", time.Now().UnixNano()) }

@@ -27,11 +27,9 @@ function quote(value: string): string {
 
 export function runSQL(statement: string): string {
   try {
-    return execFileSync(
-      'psql',
-      [DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-tA', '-c', statement],
-      { encoding: 'utf8' },
-    ).trim();
+    return execFileSync('psql', [DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-tA', '-c', statement], {
+      encoding: 'utf8',
+    }).trim();
   } catch (error) {
     // 主机没有 psql 才换容器；连接失败之类的错误照旧抛出去。
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;

@@ -37,7 +37,7 @@ func main() {
 }
 
 func run(input, upPath, downPath string) error {
-	payload, err := os.ReadFile(input)
+	payload, err := os.ReadFile(input) // #nosec G304 -- 命令行工具读取调用方显式给出的输入路径
 	if err != nil {
 		return fmt.Errorf("读取 %s: %w", input, err)
 	}
@@ -88,7 +88,7 @@ func run(input, upPath, downPath string) error {
 	up.WriteString("  life_label = excluded.life_label,\n")
 	up.WriteString("  sort_order = excluded.sort_order;\n")
 
-	if err := os.WriteFile(upPath, []byte(up.String()), 0o644); err != nil {
+	if err := os.WriteFile(upPath, []byte(up.String()), 0o600); err != nil {
 		return fmt.Errorf("写入 %s: %w", upPath, err)
 	}
 
@@ -98,7 +98,7 @@ func run(input, upPath, downPath string) error {
 	}
 	down := "-- 由 tools/seedgen 生成，仅用于人工回滚种子。\n" +
 		"delete from sages where id in (" + strings.Join(ids, ", ") + ");\n"
-	if err := os.WriteFile(downPath, []byte(down), 0o644); err != nil {
+	if err := os.WriteFile(downPath, []byte(down), 0o600); err != nil {
 		return fmt.Errorf("写入 %s: %w", downPath, err)
 	}
 	fmt.Printf("已写入 %s 与 %s，共 %d 位智者\n", upPath, downPath, len(sages))

@@ -78,7 +78,11 @@ export function ProfileDialog({ onClose }: { onClose: () => void }) {
           <p className="ly-profile__label" id="ly-profile-marks-label">
             头像标记
           </p>
-          <div className="ly-profile__marks" role="radiogroup" aria-labelledby="ly-profile-marks-label">
+          <div
+            className="ly-profile__marks"
+            role="radiogroup"
+            aria-labelledby="ly-profile-marks-label"
+          >
             {AVATAR_MARKS.map((value) => (
               <button
                 key={value}

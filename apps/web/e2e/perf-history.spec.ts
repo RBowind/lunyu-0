@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { seedGroupHistory } from './fixtures/group-history';
+import { countMessages, loadEarlierPages } from './fixtures/load-earlier-pages';
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const artifactsDir = path.join(testDir, 'artifacts');
@@ -135,31 +136,10 @@ test('500 条消息全部载入后连续滚动 20 轮不低于 50fps（模拟，
   await page.goto('/group/' + seed.conversationId);
   await waitForFirstTurn(page);
 
-  const countMessages = () =>
-    page.evaluate(
-      () =>
-        document.querySelectorAll('.ly-turn').length + document.querySelectorAll('.ly-mine').length,
-    );
-
   // 17 页（16 次翻更早）把 500 条全部拼进线程，再量滚动；首屏耗时与滚动耗时分开记。
-  let pages = 1;
-  while (pages < 20) {
-    const earlier = page.getByRole('button', { name: '看更早的' });
-    if ((await earlier.count()) === 0) break;
-    const before = await countMessages();
-    await earlier.click();
-    await page.waitForFunction(
-      (expected) =>
-        document.querySelectorAll('.ly-turn').length +
-          document.querySelectorAll('.ly-mine').length >
-        expected,
-      before,
-      { timeout: 30_000, polling: 50 },
-    );
-    pages += 1;
-  }
+  const pages = await loadEarlierPages(page, 20);
 
-  const rendered = await countMessages();
+  const rendered = await countMessages(page);
   expect(rendered).toBe(500);
   await expect(page.getByRole('button', { name: '看更早的' })).toHaveCount(0);
 

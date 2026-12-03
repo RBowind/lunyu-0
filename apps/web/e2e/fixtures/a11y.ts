@@ -91,6 +91,7 @@ export async function auditScreen(page: Page, label: string): Promise<ScreenAudi
     canvas.height = 1;
     const context = canvas.getContext('2d', { willReadFrequently: true });
     if (context === null) throw new Error('canvas 不可用');
+    const ctx: CanvasRenderingContext2D = context;
 
     function parseColor(value: string): [number, number, number, number] {
       if (value === '' || value === 'transparent') return [0, 0, 0, 0];
@@ -106,11 +107,11 @@ export async function auditScreen(page: Page, label: string): Promise<ScreenAudi
               : Number(match[4]);
         return [Number(match[1]), Number(match[2]), Number(match[3]), alpha];
       }
-      context.clearRect(0, 0, 1, 1);
-      context.fillStyle = '#000000';
-      context.fillStyle = value;
-      context.fillRect(0, 0, 1, 1);
-      const data = context.getImageData(0, 0, 1, 1).data;
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = '#000000';
+      ctx.fillStyle = value;
+      ctx.fillRect(0, 0, 1, 1);
+      const data = ctx.getImageData(0, 0, 1, 1).data;
       return [data[0] ?? 0, data[1] ?? 0, data[2] ?? 0, (data[3] ?? 0) / 255];
     }
 

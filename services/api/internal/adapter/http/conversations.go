@@ -254,8 +254,8 @@ func clientIP(r *http.Request) (netip.Addr, error) {
 			return ip, nil
 		}
 	}
-	if real := r.Header.Get("X-Real-IP"); real != "" {
-		if ip, err := parseIP(real); err == nil {
+	if realIP := r.Header.Get("X-Real-IP"); realIP != "" {
+		if ip, err := parseIP(realIP); err == nil {
 			return ip, nil
 		}
 	}

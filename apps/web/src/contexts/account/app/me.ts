@@ -14,11 +14,7 @@ export type MePort = {
 };
 
 export type AccountErrorCode =
-  | 'unauthenticated'
-  | 'invalid-profile'
-  | 'unavailable'
-  | 'invalid-response'
-  | 'network';
+  'unauthenticated' | 'invalid-profile' | 'unavailable' | 'invalid-response' | 'network';
 
 export class AccountError extends Error {
   readonly code: AccountErrorCode;

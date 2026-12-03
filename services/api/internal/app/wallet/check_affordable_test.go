@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2" //nolint:revive // Ginkgo 测试 DSL 使用点导入
+	. "github.com/onsi/gomega"    //nolint:revive // Ginkgo 测试 DSL 使用点导入
 
 	app "lunyu/internal/app/wallet"
 )
@@ -43,4 +43,4 @@ var _ = Describe("判够不够开一轮", func() {
 		Expect(errors.Is(err, app.ErrInvalidAccountRef)).To(BeTrue())
 		Expect(repository.balanceCalls).To(BeEmpty())
 	})
-});
+})

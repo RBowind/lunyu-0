@@ -42,12 +42,9 @@ export function useConversationMessages(conversationId: string | undefined) {
   const refreshLatest = useCallback(async () => {
     if (conversationId === undefined) return;
     try {
-      const latest = await loadMessages(
-        port,
-        conversationId,
-        new AbortController().signal,
-        { limit: messagesPageSize },
-      );
+      const latest = await loadMessages(port, conversationId, new AbortController().signal, {
+        limit: messagesPageSize,
+      });
       queryClient.setQueryData(queryKey, { pages: [latest], pageParams: [undefined] });
     } catch {
       // 正文已经落在页面上，取不到最新一页时保留现有历史，不打断对话。

@@ -8,10 +8,7 @@ import { useConversationPort } from './conversationProvider';
 const MAX_TOPIC = 1000;
 const EMPTY_HINT = '先写一句你想聊的话题';
 const OPEN_FAILED_HINT = '圆桌没开成，再点一次试试';
-const SAMPLES = [
-  '一个人怎样才算真的把一件事想清楚了？',
-  '判断力是练出来的，还是天生就有的？',
-];
+const SAMPLES = ['一个人怎样才算真的把一件事想清楚了？', '判断力是练出来的，还是天生就有的？'];
 
 export function ComposePage() {
   const port = useConversationPort();

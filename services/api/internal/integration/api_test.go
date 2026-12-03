@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2" //nolint:revive // Ginkgo 测试 DSL 使用点导入
+	. "github.com/onsi/gomega"    //nolint:revive // Ginkgo 测试 DSL 使用点导入
 
 	"lunyu/internal/adapter/llm/fake"
 	conversationapp "lunyu/internal/app/conversation"
@@ -307,11 +307,11 @@ var _ = Describe("POST /api/v1/conversations/{id}/rounds 私聊", func() {
 	It("资料没补齐的账号开轮被拒", func() {
 		s := newStack(fake.Config{})
 		defer s.server.Close()
-		status, raw := request(http.MethodGet, s.url+"/api/v1/me", nil, accountHeaders("ref-noprofile"))
+		status, _ := request(http.MethodGet, s.url+"/api/v1/me", nil, accountHeaders("ref-noprofile"))
 		Expect(status).To(Equal(http.StatusOK))
 		conversation := openSingle(s, "ref-noprofile", 3)
 
-		status, raw = request(http.MethodPost,
+		status, raw := request(http.MethodPost,
 			s.url+"/api/v1/conversations/"+conversation+"/rounds",
 			map[string]any{"requestId": requestID("noprofile"), "input": "怎么开始", "trigger": "question"},
 			accountHeaders("ref-noprofile"))
@@ -558,7 +558,7 @@ var _ = Describe("群聊", func() {
 		ids := seatIDs(parseEvents(string(raw)))
 		roster := scalarString("select array_to_string(seats, ',') from conversations")
 
-		status, raw = request(http.MethodPost,
+		status, _ = request(http.MethodPost,
 			s.url+"/api/v1/conversations/"+conversation+"/rounds",
 			map[string]any{
 				"requestId": requestID("mention"), "input": "再问一句",
@@ -587,7 +587,7 @@ var _ = Describe("群聊", func() {
 		seats := len(seatIDs(parseEvents(string(raw))))
 		roster := scalarString("select array_to_string(seats, ',') from conversations")
 
-		status, raw = request(http.MethodPost,
+		status, _ = request(http.MethodPost,
 			s.url+"/api/v1/conversations/"+conversation+"/rounds",
 			map[string]any{"requestId": requestID("followup"), "input": "再问一句", "trigger": "followup"},
 			accountHeaders("ref-followup"))
@@ -613,7 +613,7 @@ var _ = Describe("游客次数", func() {
 		}
 		decodeInto(raw, &body)
 
-		status, raw = request(http.MethodPost,
+		status, _ = request(http.MethodPost,
 			s.url+"/api/v1/conversations/"+body.ConversationID+"/rounds",
 			map[string]any{"requestId": requestID("guest"), "input": "怎么做事", "trigger": "question"},
 			headers)
@@ -637,7 +637,7 @@ var _ = Describe("游客次数", func() {
 		}
 		decodeInto(raw, &body)
 		for index := 0; index < 3; index++ {
-			status, raw = request(http.MethodPost,
+			status, _ = request(http.MethodPost,
 				s.url+"/api/v1/conversations/"+body.ConversationID+"/rounds",
 				map[string]any{
 					"requestId": requestID(fmt.Sprintf("guest-%d", index)),
@@ -729,7 +729,7 @@ var _ = Describe("GET /api/v1/conversations/{id}/messages", func() {
 		s := newStack(fake.Config{})
 		defer s.server.Close()
 		login(s, "ref-history")
-		conversation := openSingle(s, "ref-history", 3)
+		conversation := openSingle(s, "ref-history", 4)
 		seedHistory(conversation, 40)
 
 		status, raw := request(http.MethodGet,
@@ -855,11 +855,11 @@ var _ = Describe("POST /api/v1/me/claim-guest", func() {
 		s := newStack(fake.Config{})
 		defer s.server.Close()
 		headers := guestHeaders("device-claim-again", "10.20.30.44")
-		status, raw := request(http.MethodPost, s.url+"/api/v1/conversations",
+		status, _ := request(http.MethodPost, s.url+"/api/v1/conversations",
 			map[string]any{"kind": "single", "sageId": 3}, headers)
 		Expect(status).To(Equal(http.StatusOK))
 
-		status, raw = request(http.MethodPost, s.url+"/api/v1/me/claim-guest",
+		status, raw := request(http.MethodPost, s.url+"/api/v1/me/claim-guest",
 			map[string]string{"guestId": "device-claim-again"}, accountHeaders("ref-claim-again"))
 		Expect(status).To(Equal(http.StatusOK))
 		var body struct {

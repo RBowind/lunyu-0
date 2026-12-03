@@ -68,10 +68,14 @@ describe('POST /api/v1/me/claim-guest', () => {
 
   it('还没登录时不发请求', async () => {
     const requests: Request[] = [];
-    const port = portWith(() => jsonResponse({ claimed: 0 }), {
-      kind: 'guest',
-      guestId: 'guest-1',
-    }, requests);
+    const port = portWith(
+      () => jsonResponse({ claimed: 0 }),
+      {
+        kind: 'guest',
+        guestId: 'guest-1',
+      },
+      requests,
+    );
 
     await expect(port.claim('guest-1', new AbortController().signal)).rejects.toBeInstanceOf(
       AccountError,

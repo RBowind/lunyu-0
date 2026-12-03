@@ -66,7 +66,10 @@ export function createHttpMePort(options: HttpMeOptions): MePort {
   async function request(path: string, init: RequestInit): Promise<Response> {
     const headers = { Accept: 'application/json', ...authHeaders(options.credentials()) };
     try {
-      return await doFetch(options.baseUrl + path, { ...init, headers: { ...headers, ...init.headers } });
+      return await doFetch(options.baseUrl + path, {
+        ...init,
+        headers: { ...headers, ...init.headers },
+      });
     } catch {
       throw new AccountError('network', '网络断了');
     }

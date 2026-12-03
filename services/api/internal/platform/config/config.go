@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"strconv"
 	"time"
@@ -76,6 +77,9 @@ func Load() (Config, error) {
 	if maxConns < 1 || minConns < 0 || minConns > maxConns {
 		return Config{}, fmt.Errorf("LUNYU_DB_MAX_CONNS and LUNYU_DB_MIN_CONNS are inconsistent")
 	}
+	if maxConns > math.MaxInt32 {
+		return Config{}, fmt.Errorf("LUNYU_DB_MAX_CONNS must not exceed %d", math.MaxInt32)
+	}
 	maxLifetime, err := durationEnv("LUNYU_DB_MAX_CONN_LIFETIME", 30*time.Minute)
 	if err != nil {
 		return Config{}, err
@@ -100,7 +104,9 @@ func Load() (Config, error) {
 		AutoMigrate:     autoMigrate,
 		LogLevel:        logLevel,
 		Database: Database{
-			MaxConns:          int32(maxConns),
+			// #nosec G115 -- 上面已校验 maxConns 不超过 math.MaxInt32
+			MaxConns: int32(maxConns),
+			// #nosec G115 -- 上面已校验 minConns 不超过 maxConns
 			MinConns:          int32(minConns),
 			MaxConnLifetime:   maxLifetime,
 			HealthCheckPeriod: healthCheck,

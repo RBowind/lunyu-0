@@ -5,13 +5,7 @@ import type { TopUpPort, TopUpResult } from '../app/topup';
 
 const WalletContext = createContext<TopUpPort | null>(null);
 
-export function WalletProvider({
-  port,
-  children,
-}: {
-  port: TopUpPort;
-  children: ReactNode;
-}) {
+export function WalletProvider({ port, children }: { port: TopUpPort; children: ReactNode }) {
   return <WalletContext.Provider value={port}>{children}</WalletContext.Provider>;
 }
 

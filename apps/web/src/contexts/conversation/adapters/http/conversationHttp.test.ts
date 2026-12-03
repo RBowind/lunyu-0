@@ -167,7 +167,11 @@ describe('会话 HTTP 适配器', () => {
       'seat_done',
       'round_settled',
     ]);
-    expect(events.at(-1)).toMatchObject({ type: 'round_settled', chargedCount: 1, balanceFish: 9960 });
+    expect(events.at(-1)).toMatchObject({
+      type: 'round_settled',
+      chargedCount: 1,
+      balanceFish: 9960,
+    });
     const body = JSON.parse(calls[0]?.init?.body as string) as Record<string, unknown>;
     expect(body).toEqual({ requestId: 'req-1', input: '问一句', trigger: 'question' });
   });

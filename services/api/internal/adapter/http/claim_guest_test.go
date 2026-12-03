@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2" //nolint:revive // Ginkgo 测试 DSL 使用点导入
+	. "github.com/onsi/gomega"    //nolint:revive // Ginkgo 测试 DSL 使用点导入
 
 	apihandler "lunyu/internal/adapter/http"
 	accountapp "lunyu/internal/app/account"
@@ -56,7 +56,7 @@ var _ = Describe("POST /api/v1/me/claim-guest", func() {
 		response, err := postJSON(api.URL+"/api/v1/me/claim-guest",
 			`{"guestId":"guest-1"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 
 		var body struct {
@@ -77,7 +77,7 @@ var _ = Describe("POST /api/v1/me/claim-guest", func() {
 		response, err := postJSON(api.URL+"/api/v1/me/claim-guest",
 			`{"guestId":"guest-1"}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 
 		var body struct {
@@ -95,7 +95,7 @@ var _ = Describe("POST /api/v1/me/claim-guest", func() {
 		response, err := postJSON(api.URL+"/api/v1/me/claim-guest",
 			`{"guestId":"guest-1"}`, map[string]string{"Content-Type": "application/json"})
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		Expect(response.StatusCode).To(Equal(http.StatusUnauthorized))
 		Expect(errorCodeOf(response)).To(Equal("UNAUTHENTICATED"))
 		Expect(claimer.calls).To(BeZero())
@@ -110,7 +110,7 @@ var _ = Describe("POST /api/v1/me/claim-guest", func() {
 			`{"guestId":"guest-1"}`,
 			map[string]string{"X-Guest-Id": "guest-1", "Content-Type": "application/json"})
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		Expect(response.StatusCode).To(Equal(http.StatusUnauthorized))
 		Expect(claimer.calls).To(BeZero())
 	})
@@ -123,7 +123,7 @@ var _ = Describe("POST /api/v1/me/claim-guest", func() {
 		response, err := postJSON(api.URL+"/api/v1/me/claim-guest",
 			`{"guestId":"  "}`, accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 		Expect(errorCodeOf(response)).To(Equal("INVALID_INPUT"))
 		Expect(claimer.calls).To(BeZero())
@@ -136,7 +136,7 @@ var _ = Describe("POST /api/v1/me/claim-guest", func() {
 
 		response, err := postJSON(api.URL+"/api/v1/me/claim-guest", "{", accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 		Expect(claimer.calls).To(BeZero())
 	})

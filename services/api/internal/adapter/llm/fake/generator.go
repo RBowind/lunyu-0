@@ -84,10 +84,12 @@ func (g *Generator) MatchSeats(ctx context.Context, request app.MatchRequest) ([
 	_, _ = hash.Write([]byte(request.Topic))
 	seed := hash.Sum64()
 
+	// #nosec G115 -- 取模结果不超过 7
 	count := conversation.MinSeats + int(seed%uint64(conversation.MaxSeats-conversation.MinSeats+1))
 	if count > len(request.Candidates) {
 		count = len(request.Candidates)
 	}
+	// #nosec G115 -- 取模结果小于候选人数
 	start := int((seed / 7) % uint64(len(request.Candidates)))
 	ids := make([]int, 0, count)
 	for index := 0; index < count; index++ {

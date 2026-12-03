@@ -32,7 +32,12 @@ function createFakePort(options: {
     openGroup() {
       openCalls += 1;
       if (options.openError !== undefined) return Promise.reject(options.openError);
-      return Promise.resolve({ conversationId: 'group-compose', kind: 'group', seats: null, created: true });
+      return Promise.resolve({
+        conversationId: 'group-compose',
+        kind: 'group',
+        seats: null,
+        created: true,
+      });
     },
     listMessages() {
       return Promise.resolve(emptyPage());
@@ -71,7 +76,10 @@ describe('提题页', () => {
     const { port } = createFakePort({ openError: new ConversationError('unavailable', '连不上') });
     renderApp(['/group/new'], { conversationPort: port });
 
-    await userEvent.type(await screen.findByRole('textbox', { name: '先写一句你想聊的话题' }), '一个人怎样才算想清楚？');
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: '先写一句你想聊的话题' }),
+      '一个人怎样才算想清楚？',
+    );
     await userEvent.click(screen.getByRole('button', { name: '开一场' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('圆桌没开成，再点一次试试');

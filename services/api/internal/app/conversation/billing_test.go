@@ -5,8 +5,8 @@ import (
 	"errors"
 	"net/netip"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2" //nolint:revive // Ginkgo 测试 DSL 使用点导入
+	. "github.com/onsi/gomega"    //nolint:revive // Ginkgo 测试 DSL 使用点导入
 
 	app "lunyu/internal/app/conversation"
 	"lunyu/internal/domain/conversation"
@@ -289,4 +289,4 @@ var _ = Describe("续写不重复计费", func() {
 		Expect(sink.settled[0].balanceFish).NotTo(BeNil())
 		Expect(*sink.settled[0].balanceFish).To(Equal(int64(9_960)))
 	})
-});
+})

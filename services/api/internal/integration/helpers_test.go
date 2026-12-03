@@ -4,9 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"strings"
 
-	. "github.com/onsi/gomega"
+	. "github.com/onsi/gomega" //nolint:revive // Ginkgo 测试 DSL 使用点导入
 
 	conversationapp "lunyu/internal/app/conversation"
 )
@@ -37,9 +36,4 @@ func seedHistory(conversationID string, count int) {
 			fmt.Sprintf("第 %d 条", index))
 		Expect(err).NotTo(HaveOccurred())
 	}
-}
-
-// arrayToString 把库里的整数数组读成逗号分隔的串。
-func arrayToString(raw string) string {
-	return strings.ReplaceAll(strings.Trim(raw, "{}"), " ", "")
 }
