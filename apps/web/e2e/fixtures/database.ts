@@ -27,7 +27,8 @@ function quote(value: string): string {
 
 export function runSQL(statement: string): string {
   try {
-    return execFileSync('psql', [DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-tA', '-c', statement], {
+    return execFileSync('psql', [DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-tA', '-f', '-'], {
+      input: statement,
       encoding: 'utf8',
     }).trim();
   } catch (error) {
@@ -38,6 +39,7 @@ export function runSQL(statement: string): string {
       'docker',
       [
         'exec',
+        '-i',
         DB_CONTAINER,
         'psql',
         '-U',
@@ -47,10 +49,10 @@ export function runSQL(statement: string): string {
         '-v',
         'ON_ERROR_STOP=1',
         '-tA',
-        '-c',
-        statement,
+        '-f',
+        '-',
       ],
-      { encoding: 'utf8' },
+      { input: statement, encoding: 'utf8' },
     ).trim();
   }
 }

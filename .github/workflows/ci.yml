@@ -157,8 +157,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
       - run: pnpm audit --prod --audit-level high
 
   api:
@@ -242,9 +240,11 @@ jobs:
         run: |
           go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
           "$(go env GOPATH)/bin/gosec" -fmt=sarif -out=gosec.sarif ./...
-      - name: upload gosec SARIF
+      # best-effort：private 仓库未启用 GHAS 时上传会失败，不阻断 job；gosec 退出码仍决定门禁。
+      - name: upload gosec SARIF (best-effort)
         if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: services/api/gosec.sarif
 
