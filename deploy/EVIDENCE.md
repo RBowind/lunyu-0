@@ -34,7 +34,7 @@ docker version --format '{{.Server.Version}}'
 
 ```sh
 ssh -i /tmp/lunyu-tx-deploy deploy@43.156.171.222 'echo nope'
-ssh -i /tmp/lunyu-tx-deploy deploy@43.156.171.222 'deploy 0123456789abcdef0123456789abcdef01234567'
+ssh -i /tmp/lunyu-tx-deploy deploy@43.156.171.222 'deploy 0123456'
 ```
 
 ```text
@@ -110,7 +110,7 @@ curl: (35) OpenSSL/3.0.12: error:0A000438:SSL routines::tlsv1 alert internal err
 
 ## 发布结果
 
-`Deploy` 工作流（提交 `480839a`）：
+`Deploy` 工作流（提交 `838ac7c`）：
 
 ```text
 build   success
@@ -175,10 +175,30 @@ unauth-index=401
 
 回滚演练：
 
-1. 临时把 `/opt/lunyu/basic-auth.env` 的口令改错，触发提交 `480839a` 之后的部署。
+1. 临时把 `/opt/lunyu/basic-auth.env` 的口令改错，触发提交 `838ac7c` 的部署。
 2. 部署脚本切换到新 SHA 后冒烟失败，自动执行 `IMAGE_TAG=<previous> docker compose up -d api web`。
 3. 检查 api、web 容器的镜像标签，确认回到 `480839a`。
 4. 恢复口令后重跑同一 SHA 的部署，冒烟通过，`current_tag` 更新。
+
+失败运行的日志：
+
+```text
+FAIL GET / status=401
+smoke failed after switching to 838ac7c
+rolling back api and web to 480839a
+Container lunyu-api-1 Recreated
+Container lunyu-web-1 Recreated
+rollback to 480839a... also failed
+```
+
+回滚后 api/web 镜像标签：
+
+```text
+ghcr.io/rbowind/lunyu-api:480839a
+ghcr.io/rbowind/lunyu-web:480839a
+```
+
+恢复口令后重跑 `838ac7c`，`Deploy` 的 `build` 与 `deploy` 均为 success，`current_tag` 与两个镜像标签都更新为 `838ac7c`。
 
 ## 资源与端口
 

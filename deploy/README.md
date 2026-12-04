@@ -101,17 +101,9 @@ gh variable set PROD_URL --body https://43-156-171-222.sslip.io
 
 ### 5. GHCR 包可见性
 
-CI 用仓库自带 `GITHUB_TOKEN` 推 `ghcr.io/rbowind/lunyu-api` 与 `ghcr.io/rbowind/lunyu-web`。服务器不在 GitHub Actions 里，拉取前需要让包匿名可读：
+CI 用仓库自带 `GITHUB_TOKEN` 推 `ghcr.io/rbowind/lunyu-api` 与 `ghcr.io/rbowind/lunyu-web`。部署工作流把当次运行的 `GITHUB_TOKEN` 通过 SSH stdin 交给服务器，服务器先 `docker login ghcr.io` 再 `docker compose pull`；token 不落仓库、不进日志，随运行结束失效。
 
-GitHub → 个人头像 → Packages → `lunyu-api` → Package settings → Danger Zone → Change visibility → Public，`lunyu-web` 同样操作。
-
-如果暂时不改可见性，就在服务器用只读 token 登录一次：
-
-```sh
-echo '<token>' | docker login ghcr.io -u RBowind --password-stdin
-```
-
-不要把 token 写进仓库或日志。
+让两个 package 匿名可读可以去掉这层依赖：GitHub → 个人头像 → Packages → `lunyu-api` → Package settings → Danger Zone → Change visibility → Public，`lunyu-web` 同样操作。公开包不影响现有部署流程。
 
 ### 6. 防火墙与安全组
 

@@ -9,9 +9,6 @@ on:
     branches:
       - main
   workflow_dispatch:
-  pull_request:
-    types:
-      - labeled
 
 permissions:
   contents: read
@@ -24,10 +21,7 @@ concurrency:
 jobs:
   build:
     name: build
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.event.label.name == 'deploy-test' && github.event.pull_request.head.repo.full_name == github.repository) ||
-      github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     outputs:
@@ -38,8 +32,6 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "sha=${{ github.sha }}" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event_name }}" = "pull_request" ]; then
-            echo "sha=${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
           else
             echo "sha=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
           fi
