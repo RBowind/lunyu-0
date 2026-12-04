@@ -2,11 +2,9 @@
 set -eu
 
 base=${1:-${BASE_URL:-}}
-user=${2:-${BASIC_AUTH_USER:-}}
-pass=${3:-${BASIC_AUTH_PASS:-}}
 
 if [ -z "$base" ]; then
-  echo "usage: $0 <base-url> [basic-auth-user] [basic-auth-password]" >&2
+  echo "usage: $0 <base-url>" >&2
   exit 2
 fi
 base=${base%/}
@@ -21,15 +19,10 @@ fail() {
 request() {
   path=$1
   out=$2
-  auth=$3
   attempt=1
   while [ "$attempt" -le 3 ]; do
     : >"$out"
-    if [ "$auth" = "yes" ]; then
-      code=$(curl -sS -L --max-time 15 -u "$user:$pass" -o "$out" -w '%{http_code}' "$base$path" 2>"$tmp/curl.err" || true)
-    else
-      code=$(curl -sS -L --max-time 15 -o "$out" -w '%{http_code}' "$base$path" 2>"$tmp/curl.err" || true)
-    fi
+    code=$(curl -sS -L --max-time 15 -o "$out" -w '%{http_code}' "$base$path" 2>"$tmp/curl.err" || true)
     if [ "$code" = "200" ]; then
       return 0
     fi
@@ -42,19 +35,14 @@ request() {
   return 1
 }
 
-if [ -z "$user" ] || [ -z "$pass" ]; then
-  echo "basic auth credentials are required" >&2
-  exit 2
-fi
-
-request "/healthz" "$tmp/healthz.json" no
+request "/healthz" "$tmp/healthz.json"
 if ! grep -q '"status"[[:space:]]*:[[:space:]]*"ok"' "$tmp/healthz.json"; then
   fail "GET /healthz body is not ok"
   echo "response: $(head -c 300 "$tmp/healthz.json")" >&2
   exit 1
 fi
 
-request "/" "$tmp/index.html" yes
+request "/" "$tmp/index.html"
 if ! grep -q '<div id="root"></div>' "$tmp/index.html"; then
   fail "GET / body does not contain the app root"
   echo "response: $(head -c 300 "$tmp/index.html")" >&2
@@ -67,13 +55,13 @@ if [ -z "$asset" ]; then
   echo "response: $(head -c 300 "$tmp/index.html")" >&2
   exit 1
 fi
-request "$asset" "$tmp/asset" yes
+request "$asset" "$tmp/asset"
 if [ ! -s "$tmp/asset" ]; then
   fail "GET $asset returned an empty body"
   exit 1
 fi
 
-request "/api/v1/sages" "$tmp/sages.json" yes
+request "/api/v1/sages" "$tmp/sages.json"
 if ! grep -q '"items"' "$tmp/sages.json"; then
   fail "GET /api/v1/sages body does not contain items"
   echo "response: $(head -c 300 "$tmp/sages.json")" >&2

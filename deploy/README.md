@@ -6,14 +6,14 @@
 
 ## 定位
 
-这是课堂 demo，不是生产环境。
+这是课堂 demo，不是生产环境。公网入口不设访问口令，任何人打开地址即可浏览页面、调用接口并写入演示数据。
 
 - 模型是假实现，`LUNYU_LLM=fake`，没有真实供应商。
 - 登录是开发适配器，只解析 `Authorization: Bearer dev:<accountRef>`，不校验凭证；游客设备标识与出口地址直接取请求头，可以伪造。
 - 数据库是单容器 Postgres，没有高可用、备份和异地容灾。
-- 公网入口只有一个 Basic Auth 口令，不能当作多用户鉴权。
+- 入口只做 TLS 与反向代理，没有访问控制，也不提供多账号鉴权。
 
-只放课堂演示数据。
+只放课堂演示内容，不放真实资料。页面、对话、账号信息和业务数据都按公开可读可写处理。
 
 ## 组件
 
@@ -22,7 +22,7 @@
 | `db` | `postgres:19-alpine` | 512 MiB | 仅内网 | `shared_buffers=128MB`、`max_connections=20`，数据在 `pgdata` 卷 |
 | `api` | `ghcr.io/rbowind/lunyu-api:<sha>` | 256 MiB | 仅内网 8080 | 构建时固定提交 SHA，不自动迁移 |
 | `web` | `ghcr.io/rbowind/lunyu-web:<sha>` | 128 MiB | 仅内网 80 | nginx 托管静态文件并反代 `/api`、`/healthz` |
-| `caddy` | `caddy:2.10-alpine` | 128 MiB | 公网 80/443 | TLS、Basic Auth、gzip/zstd |
+| `caddy` | `caddy:2.10-alpine` | 128 MiB | 公网 80/443 | TLS、gzip/zstd、反向代理 |
 
 四个服务都是 `restart: unless-stopped`。Docker daemon 的日志轮转在 `/etc/docker/daemon.json`：`max-size=10m`、`max-file=3`。
 
@@ -49,7 +49,7 @@ EOF
 systemctl restart docker
 ```
 
-### 2. 部署用户
+### 2. 部署账号
 
 ```sh
 useradd -m -s /bin/bash deploy
@@ -70,13 +70,11 @@ command="/usr/local/bin/lunyu-deploy",no-port-forwarding,no-agent-forwarding,no-
 | 键 | 说明 |
 |---|---|
 | `POSTGRES_PASSWORD` | Postgres 与 API 连接串共用，随机生成 |
-| `BASIC_AUTH_USER` | 公网入口用户名 |
-| `BASIC_AUTH_HASH` | Caddy `caddy hash-password` 生成的 bcrypt 哈希 |
 | `ALERT_WEBHOOK_URL` | 可选，Slack incoming webhook 或同结构地址 |
 | `SITE_ADDRESS` | `43-156-171-222.sslip.io` |
 | `IMAGE_TAG` | 当前部署的提交 SHA，由部署脚本维护 |
 
-`/opt/lunyu/basic-auth.env` 权限 600，只给冒烟脚本读明文口令，避免把明文写进 `.env`。
+Caddy 只读取 `SITE_ADDRESS`，不接收访问口令。旧版本的 `/opt/lunyu/basic-auth.env` 与 `.env` 里的 `BASIC_AUTH_*` 行会在下一次部署时由 `lunyu-deploy` 删除。
 
 把 `deploy/compose.yaml`、`deploy/Caddyfile`、`deploy/smoke-tx.sh` 放到 `/opt/lunyu`，把 `deploy/lunyu-deploy` 放到 `/usr/local/bin/lunyu-deploy`（root:root，0755）。
 
@@ -130,12 +128,13 @@ gh run watch
 服务器端 `/usr/local/bin/lunyu-deploy` 的顺序：
 
 1. 只接受 `deploy <40 位十六进制 SHA>`，其他输入退出 2。
-2. 把当前 `current_tag` 写入 `previous_tag`。
-3. `docker compose pull`，起 `db` 并等到 healthy。
-4. `docker compose run --rm api -migrate-only`；失败就退出，不切换 api/web。
-5. `IMAGE_TAG=<sha> docker compose up -d --remove-orphans`。
-6. 跑 `smoke-tx.sh`；失败就用 `previous_tag` 回滚 api/web，再跑一次冒烟，退出 1。
-7. 成功后写 `current_tag`，并把 `IMAGE_TAG` 写回 `.env`。
+2. 删除旧的 `/opt/lunyu/basic-auth.env` 与 `.env` 里的 `BASIC_AUTH_*` 行。
+3. 把当前 `current_tag` 写入 `previous_tag`。
+4. `docker compose pull`，起 `db` 并等到 healthy。
+5. `docker compose run --rm api -migrate-only`；失败就退出，不切换 api/web。
+6. `IMAGE_TAG=<sha> docker compose up -d --remove-orphans`。
+7. 跑 `smoke-tx.sh`：无凭据访问 `/`、`/healthz`、`/api/v1/sages`，任何一项失败就用 `previous_tag` 回滚 api/web，再跑一次冒烟，退出 1。
+8. 成功后写 `current_tag`，并把 `IMAGE_TAG` 写回 `.env`。
 
 日志带 UTC 时间戳，不打印 `.env`。
 
@@ -197,18 +196,6 @@ docker compose up -d api
 sh smoke-tx.sh https://43-156-171-222.sslip.io
 ```
 
-Basic Auth：
-
-```sh
-new=$(openssl rand -hex 16)
-hash=$(docker run --rm caddy:2.10-alpine caddy hash-password --plaintext "$new")
-sed -i "s|^BASIC_AUTH_HASH=.*|BASIC_AUTH_HASH='$hash'|" .env
-sed -i "s|^BASIC_AUTH_PASS=.*|BASIC_AUTH_PASS=$new|" basic-auth.env
-docker compose up -d caddy
-```
-
-轮换后用新口令跑冒烟，旧口令不应再能打开首页。
-
 SSH 部署密钥：生成新 ed25519 密钥，替换 `authorized_keys` 里的公钥，更新 GitHub secret `TX_SSH_KEY`，验证一次部署后再删旧私钥。
 
 轮换 Slack 地址用 `gh secret set SLACK_ALERT_WEBHOOK` 与 `/opt/lunyu/.env` 的 `ALERT_WEBHOOK_URL`。
@@ -216,7 +203,7 @@ SSH 部署密钥：生成新 ed25519 密钥，替换 `authorized_keys` 里的公
 ## 监控与告警
 
 - `.github/workflows/uptime.yml` 每 5 分钟请求 `PROD_URL/healthz`；未设置变量时跳过；连续失败只维护一个 `ops` issue，恢复后自动关闭；配置 `SLACK_ALERT_WEBHOOK` 时同时发 Slack。
-- `/healthz` 绕过 Basic Auth，返回 `{"status":"ok"}`。
+- `/healthz` 无需凭据，返回 `{"status":"ok"}`。
 - API 的 5xx 中间件异步 POST JSON 到 `ALERT_WEBHOOK_URL`，字段有 `method`、`path`、`status`、`request_id`，并带 Slack 可读的 `text`。同一 `method`+`path`+`status` 在 5 分钟内只发一次，超时 3 秒；未配置时只写结构化日志。
 
 告警处理：

@@ -29,17 +29,19 @@ cd /opt/lunyu || fail "/opt/lunyu is missing"
 [[ -f /opt/lunyu/.env ]] || fail "/opt/lunyu/.env is missing"
 [[ -f /opt/lunyu/smoke-tx.sh ]] || fail "/opt/lunyu/smoke-tx.sh is missing"
 
+if [[ -f /opt/lunyu/basic-auth.env ]]; then
+  rm -f /opt/lunyu/basic-auth.env
+  log "removed legacy basic-auth.env"
+fi
+if grep -q '^BASIC_AUTH_' /opt/lunyu/.env 2>/dev/null; then
+  sed -i '/^BASIC_AUTH_/d' /opt/lunyu/.env
+  log "removed legacy BASIC_AUTH_* from .env"
+fi
+
 set -a
 # shellcheck disable=SC1091
 . /opt/lunyu/.env
 set +a
-
-if [[ -f /opt/lunyu/basic-auth.env ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  . /opt/lunyu/basic-auth.env
-  set +a
-fi
 
 compose=(docker compose --project-directory /opt/lunyu -f /opt/lunyu/compose.yaml)
 
