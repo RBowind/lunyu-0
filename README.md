@@ -46,7 +46,7 @@ pnpm dev
 | `services/api/Dockerfile` | 服务端多阶段镜像；静态二进制、非 root 运行 |
 | `.github/workflows/ci.yml` | 按目录过滤的合并前流水线 |
 | `.github/workflows/nightly.yml` | 全量端到端、性能、视觉与安全扫描 |
-| `deploy/` | Fly.io demo 环境的 app 配置、冒烟脚本、部署与运行手册 |
+| `deploy/` | 腾讯云新加坡主机的 Docker Compose + Caddy 配置、冒烟脚本、部署与运行手册 |
 | `design/source/` | Open Design 导出的设计源，只读 |
 | `design/baseline/` | 每个画面的基准图 |
 | `design/screens.md` | 画面、状态与源文件清单 |
@@ -181,7 +181,7 @@ docker run --rm -p 8081:80 \
 
 ## 部署
 
-Fly.io demo 环境的开通、发布、迁移、回滚、密钥轮换与告警处理见 `deploy/README.md`。公网只开 web，API 只走 Fly 私网。
+腾讯云新加坡主机 `tx` 的 Docker Compose + Caddy 部署、发布、迁移、回滚、密钥轮换与告警处理见 `deploy/README.md`。公网只开 Caddy 的 80/443，API 与数据库只在 Compose 内网可达。
 
 ## 文档怎么读
 
@@ -193,4 +193,4 @@ Fly.io demo 环境的开通、发布、迁移、回滚、密钥轮换与告警�
 - 游客设备标识与出口地址直接取请求头，可伪造；游客会话认领只凭游客标识。这两项需要可信代理或服务端签名身份。
 - 模型只有假实现，真实供应商未接。
 - 性能数据来自 Playwright 与 Chrome DevTools 协议模拟，未在中端安卓真机测量。
-- Fly.io 环境按 demo 定位：假模型、开发态鉴权、可伪造的游客标识，不能当作生产环境。
+- tx 环境按 demo 定位：假模型、开发态鉴权、可伪造的游客标识，不能当作生产环境。

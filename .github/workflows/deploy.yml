@@ -12,105 +12,83 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  packages: write
 
 concurrency:
-  group: deploy-demo
+  group: deploy-tx
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: deploy
+  build:
+    name: build
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-      PROD_URL: ${{ vars.PROD_URL }}
+    timeout-minutes: 40
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
     steps:
-      - name: Require deployment credentials
+      - name: Resolve commit
+        id: sha
         run: |
-          if [ -z "${FLY_API_TOKEN:-}" ]; then
-            echo "::error::GitHub secret FLY_API_TOKEN is not set. See deploy/README.md."
-            exit 1
-          fi
-          if [ -z "${PROD_URL:-}" ]; then
-            echo "::error::Repository variable PROD_URL is not set. See deploy/README.md."
-            exit 1
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "sha=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "sha=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ steps.sha.outputs.sha }}
 
-      - uses: superfly/flyctl-actions/setup-flyctl@1.6
+      - uses: docker/setup-buildx-action@v3
 
-      - name: Record current api image
-        id: api_previous
-        run: |
-          image=$(flyctl releases -a lunyu-api --json |
-            jq -r '[.[] | select(.Status == "complete")][0].ImageRef // empty')
-          echo "image=$image" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Deploy api
-        id: api
+      - name: Build and push api
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/api/Dockerfile
+          push: true
+          tags: ghcr.io/rbowind/lunyu-api:${{ steps.sha.outputs.sha }}
+
+      - name: Build and push web
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          push: true
+          tags: ghcr.io/rbowind/lunyu-web:${{ steps.sha.outputs.sha }}
+
+  deploy:
+    name: deploy
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Deploy over SSH
         env:
-          PREVIOUS_IMAGE: ${{ steps.api_previous.outputs.image }}
+          TX_HOST: ${{ secrets.TX_HOST }}
+          TX_USER: ${{ secrets.TX_USER }}
+          TX_SSH_KEY: ${{ secrets.TX_SSH_KEY }}
+          TX_KNOWN_HOSTS: ${{ secrets.TX_KNOWN_HOSTS }}
+          SHA: ${{ needs.build.outputs.sha }}
         run: |
           set -euo pipefail
-          if ! flyctl deploy . --config deploy/fly/api.toml --remote-only --yes; then
-            if [ -n "$PREVIOUS_IMAGE" ]; then
-              flyctl deploy . --config deploy/fly/api.toml --image "$PREVIOUS_IMAGE" \
-                --rollback --yes --skip-release-command || true
-            fi
-            exit 1
-          fi
-
-      - name: Record current web image
-        id: web_previous
-        run: |
-          image=$(flyctl releases -a lunyu-web --json |
-            jq -r '[.[] | select(.Status == "complete")][0].ImageRef // empty')
-          echo "image=$image" >> "$GITHUB_OUTPUT"
-
-      - name: Deploy web
-        id: web
-        env:
-          PREVIOUS_IMAGE: ${{ steps.web_previous.outputs.image }}
-        run: |
-          set -euo pipefail
-          if ! flyctl deploy . --config deploy/fly/web.toml --remote-only --yes; then
-            if [ -n "$PREVIOUS_IMAGE" ]; then
-              flyctl deploy . --config deploy/fly/web.toml --image "$PREVIOUS_IMAGE" \
-                --rollback --yes --skip-release-command || true
-            fi
-            exit 1
-          fi
-
-      - name: Smoke test
-        id: smoke
-        run: sh deploy/smoke.sh "$PROD_URL"
-
-      - name: Roll back web
-        if: failure() && steps.web.outcome == 'success'
-        env:
-          PREVIOUS_IMAGE: ${{ steps.web_previous.outputs.image }}
-        run: |
-          if [ -z "$PREVIOUS_IMAGE" ]; then
-            echo "::warning::no previous web release; skipping rollback"
-            exit 0
-          fi
-          flyctl deploy . --config deploy/fly/web.toml --image "$PREVIOUS_IMAGE" \
-            --rollback --yes --skip-release-command
-
-      - name: Roll back api
-        if: failure() && steps.api.outcome == 'success'
-        env:
-          PREVIOUS_IMAGE: ${{ steps.api_previous.outputs.image }}
-        run: |
-          if [ -z "$PREVIOUS_IMAGE" ]; then
-            echo "::warning::no previous api release; skipping rollback"
-            exit 0
-          fi
-          flyctl deploy . --config deploy/fly/api.toml --image "$PREVIOUS_IMAGE" \
-            --rollback --yes --skip-release-command
+          key="$RUNNER_TEMP/tx_deploy_key"
+          known="$RUNNER_TEMP/tx_known_hosts"
+          install -m 600 /dev/null "$key"
+          install -m 600 /dev/null "$known"
+          printf '%s\n' "$TX_SSH_KEY" > "$key"
+          printf '%s\n' "$TX_KNOWN_HOSTS" > "$known"
+          trap 'rm -f "$key" "$known"' EXIT
+          ssh -i "$key" \
+            -o IdentitiesOnly=yes \
+            -o UserKnownHostsFile="$known" \
+            -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=15 \
+            "$TX_USER@$TX_HOST" "deploy $SHA"
