@@ -94,10 +94,25 @@ Valid configuration
 |---|---|
 | `actionlint .github/workflows/deploy.yml .github/workflows/uptime.yml` | 通过，无输出 |
 | `go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir . --no-banner --redact --exit-code 1` | `no leaks found` |
-| GitHub Actions `CI`（PR #3，提交 `480839a`） | 全部必填检查通过 |
-| GitHub Actions `Deploy` 的 `build` job | api、web 镜像构建并推送到 GHCR 成功 |
+| GitHub Actions `CI`（PR #5，提交 `967344f`） | `web-ci`、`ci` 必填检查通过；`deploy/**` 未命中现有路径过滤，其余 job skipped |
+| GitHub Actions `Deploy`（run 47382153761） | build、deploy 均为 success |
+| GitHub Actions `Uptime`（run 47382581193） | check 通过 |
 
 部署文件没有真实口令、私钥或 webhook。`deploy/.env.example` 只有键名。
+
+## 移除 Basic Auth 的发布
+
+`Deploy` 工作流：`https://github.com/RBowind/lunyu-0/actions/runs/47382153761`。
+
+```text
+head         967344fd8a17bcd992c3f0f1ea9d14d6d4cee1e3
+build        success
+deploy       success
+current_tag  967344fd8a17bcd992c3f0f1ea9d14d6d4cee1e3
+previous_tag 9f9d1858744736ce8223ed1705083cd9a5aacd62
+```
+
+`lunyu-api-1` 与 `lunyu-web-1` 都运行 `ghcr.io/rbowind/lunyu-*:967344fd8a17bcd992c3f0f1ea9d14d6d4cee1e3`。`lunyu-caddy-1` 的运行环境只有 `SITE_ADDRESS`，没有 `BASIC_AUTH_USER`、`BASIC_AUTH_HASH`；`/opt/lunyu/basic-auth.env` 已删除，`/opt/lunyu/.env` 只剩 `POSTGRES_PASSWORD`、`ALERT_WEBHOOK_URL`、`SITE_ADDRESS`、`IMAGE_TAG`。
 
 ## 无凭据访问
 
@@ -132,6 +147,16 @@ grep -c '"items"' /tmp/sages.json
 ```text
 sages=200
 1
+```
+
+完整冒烟：
+
+```sh
+sh deploy/smoke-tx.sh https://43-156-171-222.sslip.io
+```
+
+```text
+smoke ok: https://43-156-171-222.sslip.io
 ```
 
 本地 DNS 被代理劫持，sslip.io 会解析到 198.18.x，因此用 `--resolve` 固定到真实 IP。
