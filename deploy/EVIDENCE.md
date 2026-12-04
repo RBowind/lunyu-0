@@ -1,8 +1,14 @@
 # 部署证据
 
-执行日期：2026-12-04。主机：腾讯云新加坡 `43.156.171.222`，OpenCloudOS 9.6，x86_64，2 vCPU，3.5 GiB 内存。
+执行日期：2026-12-05（移除公网访问口令）；首次部署：2026-12-04。主机：腾讯云新加坡 `43.156.171.222`，OpenCloudOS 9.6，x86_64，2 vCPU，3.5 GiB 内存。
 
 公开地址：`https://43-156-171-222.sslip.io`。域名由 sslip.io 解析到该 IP，证书由 Caddy 向 Let's Encrypt 申请。
+
+## 边界
+
+公网入口不设访问口令。任何人打开地址即可浏览页面、调用接口并写入演示数据。页面、对话、账号信息和业务数据都按公开可读可写处理。
+
+内容仅用于课堂演示，没有真实账号、真实对话或真实业务数据。数据库是单容器 Postgres，没有生产级备份、高可用和异地容灾。
 
 ## 主机初始化
 
@@ -30,7 +36,7 @@ docker version --format '{{.Server.Version}}'
 
 重启 Docker 后，测试容器的日志驱动与轮转参数为 `json-file` / `10m` / `3`。
 
-创建 `deploy` 用户（`/bin/bash`，加入 `docker` 组）、`/opt/lunyu`（`deploy:deploy`，750）、专用 ed25519 密钥。`/home/deploy/.ssh/authorized_keys` 只有一行，带 `command="/usr/local/bin/lunyu-deploy"` 与禁用转发、PTY 的选项。
+创建 `deploy` 账号（`/bin/bash`，加入 `docker` 组）、`/opt/lunyu`（`deploy:deploy`，750）、专用 ed25519 密钥。`/home/deploy/.ssh/authorized_keys` 只有一行，带 `command="/usr/local/bin/lunyu-deploy"` 与禁用转发、PTY 的选项。
 
 ```sh
 ssh -i /tmp/lunyu-tx-deploy deploy@43.156.171.222 'echo nope'
@@ -68,10 +74,12 @@ docker compose config -q
 compose-config-ok
 ```
 
+Caddy 只接收 `SITE_ADDRESS`：
+
 ```sh
 set -a; . /opt/lunyu/.env; set +a
 docker run --rm --entrypoint caddy \
-  -e SITE_ADDRESS -e BASIC_AUTH_USER -e BASIC_AUTH_HASH \
+  -e SITE_ADDRESS \
   -v /opt/lunyu/Caddyfile:/etc/caddy/Caddyfile:ro \
   caddy:2.10-alpine validate --config /etc/caddy/Caddyfile --adapter caddyfile
 ```
@@ -91,57 +99,10 @@ Valid configuration
 
 部署文件没有真实口令、私钥或 webhook。`deploy/.env.example` 只有键名。
 
-## 首次发布
-
-第一次运行 `Deploy`（提交 `529c4a5`）时，Caddy 在 15:38:08 UTC 拿到证书，冒烟在 15:38:07 UTC 的三次重试已经用完，返回：
-
-```text
-FAIL GET /healthz status=000
-curl: (35) OpenSSL/3.0.12: error:0A000438:SSL routines::tlsv1 alert internal error
-```
-
-证书本身签发成功，日志为：
-
-```text
-{"logger":"tls.obtain","msg":"certificate obtained successfully","identifier":"43-156-171-222.sslip.io"}
-```
-
-部署脚本随后增加公网健康等待（最多 60 秒）再跑冒烟。
-
-## 发布结果
-
-`Deploy` 工作流（提交 `838ac7c`）：
-
-```text
-build   success
-deploy  success
-```
-
-容器状态：
-
-```text
-lunyu-api-1     Up  8080/tcp
-lunyu-caddy-1   Up  0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp
-lunyu-db-1      Up (healthy)  5432/tcp
-lunyu-web-1     Up  80/tcp
-```
-
-本地经 `curl --resolve` 验证（本机 DNS 被代理劫持，sslip.io 会解析到 198.18.x，因此固定解析到真实 IP）：
+## 无凭据访问
 
 ```sh
 curl --resolve 43-156-171-222.sslip.io:443:43.156.171.222 \
-  -sS -o /tmp/hz.json -w '%{http_code}\n' https://43-156-171-222.sslip.io/healthz
-cat /tmp/hz.json
-```
-
-```text
-200
-{"status":"ok"}
-```
-
-```sh
-curl --resolve 43-156-171-222.sslip.io:443:43.156.171.222 \
-  -u "$BASIC_AUTH_USER:$BASIC_AUTH_PASS" \
   -sS -o /tmp/index.html -w 'index=%{http_code}\n' https://43-156-171-222.sslip.io/
 grep -c '<div id="root"></div>' /tmp/index.html
 ```
@@ -153,7 +114,17 @@ index=200
 
 ```sh
 curl --resolve 43-156-171-222.sslip.io:443:43.156.171.222 \
-  -u "$BASIC_AUTH_USER:$BASIC_AUTH_PASS" \
+  -sS -o /tmp/hz.json -w 'healthz=%{http_code}\n' https://43-156-171-222.sslip.io/healthz
+cat /tmp/hz.json
+```
+
+```text
+healthz=200
+{"status":"ok"}
+```
+
+```sh
+curl --resolve 43-156-171-222.sslip.io:443:43.156.171.222 \
   -sS -o /tmp/sages.json -w 'sages=%{http_code}\n' https://43-156-171-222.sslip.io/api/v1/sages
 grep -c '"items"' /tmp/sages.json
 ```
@@ -163,42 +134,27 @@ sages=200
 1
 ```
 
-不带认证访问首页：
-
-```text
-unauth-index=401
-```
+本地 DNS 被代理劫持，sslip.io 会解析到 198.18.x，因此用 `--resolve` 固定到真实 IP。
 
 ## 回滚
 
-发布 `480839a` 成功后，`/opt/lunyu/current_tag` 为该 SHA。
+镜像按提交 SHA 打标签，回滚就是换 `IMAGE_TAG` 再做一次 `up`，不执行迁移：
 
-回滚演练：
+```sh
+cd /opt/lunyu
+cat current_tag previous_tag
 
-1. 临时把 `/opt/lunyu/basic-auth.env` 的口令改错，触发提交 `838ac7c` 的部署。
-2. 部署脚本切换到新 SHA 后冒烟失败，自动执行 `IMAGE_TAG=<previous> docker compose up -d api web`。
-3. 检查 api、web 容器的镜像标签，确认回到 `480839a`。
-4. 恢复口令后重跑同一 SHA 的部署，冒烟通过，`current_tag` 更新。
-
-失败运行的日志：
-
-```text
-FAIL GET / status=401
-smoke failed after switching to 838ac7c
-rolling back api and web to 480839a
-Container lunyu-api-1 Recreated
-Container lunyu-web-1 Recreated
-rollback to 480839a... also failed
+IMAGE_TAG=<previous-sha> docker compose up -d api web
+sh smoke-tx.sh https://43-156-171-222.sslip.io
 ```
 
-回滚后 api/web 镜像标签：
+`deploy/lunyu-deploy` 在冒烟失败时自动执行这一步，并把 `previous_tag` 写回。2026-12-04 的回滚演练中，切换到新 SHA 后冒烟失败，api/web 镜像标签回到 `480839a`；随后重跑部署成功。
 
-```text
-ghcr.io/rbowind/lunyu-api:480839a
-ghcr.io/rbowind/lunyu-web:480839a
-```
+迁移不可逆时的顺序：
 
-恢复口令后重跑 `838ac7c`，`Deploy` 的 `build` 与 `deploy` 均为 success，`current_tag` 与两个镜像标签都更新为 `838ac7c`。
+1. 先在改动前备份，确认 `pg_dump` 文件非空。
+2. 优先写前向修复并重新发布，不把 `down.sql` 和代码回滚绑在一起。
+3. 只有数据被破坏且前向修复不可行时才恢复备份。恢复后要让代码版本与库结构匹配。
 
 ## 资源与端口
 
