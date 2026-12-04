@@ -16,6 +16,14 @@ if [[ ! $command =~ ^deploy[[:space:]]+([0-9a-f]{40})$ ]]; then
 fi
 sha=${BASH_REMATCH[1]}
 
+ghcr_token=""
+if [[ ! -t 0 ]]; then
+  IFS= read -r ghcr_token || true
+fi
+if [[ -n $ghcr_token ]]; then
+  printf '%s' "$ghcr_token" | docker login ghcr.io -u RBowind --password-stdin >/dev/null || fail "ghcr login failed"
+fi
+
 cd /opt/lunyu || fail "/opt/lunyu is missing"
 [[ -f /opt/lunyu/compose.yaml ]] || fail "/opt/lunyu/compose.yaml is missing"
 [[ -f /opt/lunyu/.env ]] || fail "/opt/lunyu/.env is missing"

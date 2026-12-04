@@ -131,7 +131,7 @@ gh run watch
 工作流做两件事：
 
 1. `build`：按提交 SHA 构建并推送 api、web 镜像，权限只有 `contents: read`、`packages: write`。
-2. `deploy`：把 `TX_SSH_KEY` 写进 600 权限临时文件，用 `TX_KNOWN_HOSTS` 做严格主机校验，执行 `ssh deploy@$TX_HOST "deploy <sha>"`。
+2. `deploy`：把 `TX_SSH_KEY` 写进 600 权限临时文件，用 `TX_KNOWN_HOSTS` 做严格主机校验，把当次运行的 `GITHUB_TOKEN` 通过 stdin 交给服务器做 GHCR 只读登录，再执行 `deploy <sha>`。token 不落仓库、不进日志，随运行结束失效。
 
 并发组 `deploy-tx` 保证同一时间只有一次部署，后到的运行排队而不是取消。
 
