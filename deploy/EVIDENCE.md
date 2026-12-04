@@ -1,114 +1,216 @@
-# 部署验证记录
+# 部署证据
 
-日期：2026-12-04。环境：macOS arm64、Go 1.27.4、pnpm 12.25.1、Docker 29.10.1、flyctl 0.5.26（解压到 `/tmp/lunyu-flyctl`，未改系统配置）。
+执行日期：2026-12-04。主机：腾讯云新加坡 `43.156.171.222`，OpenCloudOS 9.6，x86_64，2 vCPU，3.5 GiB 内存。
 
-## Go
+公开地址：`https://43-156-171-222.sslip.io`。域名由 sslip.io 解析到该 IP，证书由 Caddy 向 Let's Encrypt 申请。
 
-```sh
-sh tools/test-go-unit.sh
-```
-
-结果：全部包通过，包含新增的 `cmd/lunyu-api`、`internal/adapter/http` 与 `internal/platform/config` 测试。
+## 主机初始化
 
 ```sh
-TEST_DATABASE_URL='postgres://born:<local-password>@127.0.0.1:5432/lunyu_test?sslmode=disable' \
-  sh tools/check-go-coverage.sh
+dnf install -y docker-ce docker-compose-plugin docker-buildx-plugin
+systemctl enable --now docker
+docker version --format '{{.Server.Version}}'
 ```
 
-结果：全部 Go 测试通过；`Go statement coverage: 85.4% (threshold 85%)`。
+```text
+29.7.2
+```
+
+`/etc/docker/daemon.json`：
+
+```json
+{
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "10m",
+    "max-file": "3"
+  }
+}
+```
+
+重启 Docker 后，测试容器的日志驱动与轮转参数为 `json-file` / `10m` / `3`。
+
+创建 `deploy` 用户（`/bin/bash`，加入 `docker` 组）、`/opt/lunyu`（`deploy:deploy`，750）、专用 ed25519 密钥。`/home/deploy/.ssh/authorized_keys` 只有一行，带 `command="/usr/local/bin/lunyu-deploy"` 与禁用转发、PTY 的选项。
 
 ```sh
-make api-lint
+ssh -i /tmp/lunyu-tx-deploy deploy@43.156.171.222 'echo nope'
+ssh -i /tmp/lunyu-tx-deploy deploy@43.156.171.222 'deploy 0123456789abcdef0123456789abcdef01234567'
 ```
 
-结果：`0 issues.`
+```text
+ERROR: expected: deploy <40-hex-commit-sha>
+exit=2
+```
 
-## 客户端
+非 `deploy <40 位 SHA>` 的输入被 forced command 拒绝，合法输入会进入部署脚本。
+
+sshd 加固后：
 
 ```sh
-pnpm --filter @lunyu/web test
-pnpm --filter @lunyu/web lint
-pnpm --filter @lunyu/web format
-pnpm --filter @lunyu/web typecheck
+sshd -T | grep -E '^(passwordauthentication|permitrootlogin) '
 ```
 
-结果：20 个测试文件、157 个测试通过；ESLint、Prettier、TypeScript 检查通过。
+```text
+permitrootlogin without-password
+passwordauthentication no
+```
 
-## 镜像
+root 与 `deploy` 都只用密钥登录，root 现有密钥登录方式保留。
+
+## 配置校验
 
 ```sh
-docker build -f services/api/Dockerfile -t lunyu-api:local .
-docker build -f apps/web/Dockerfile -t lunyu-web:local .
+cd /opt/lunyu
+docker compose config -q
 ```
 
-结果：两个镜像构建成功；web 构建产物 JS gzip 135.04 kB、CSS gzip 7.58 kB。
-
-## Fly 配置
+```text
+compose-config-ok
+```
 
 ```sh
-FLY_API_TOKEN=dummy /tmp/lunyu-flyctl/flyctl config validate --strict \
-  --config deploy/fly/api.toml
-FLY_API_TOKEN=dummy /tmp/lunyu-flyctl/flyctl config validate --strict \
-  --config deploy/fly/web.toml
+set -a; . /opt/lunyu/.env; set +a
+docker run --rm --entrypoint caddy \
+  -e SITE_ADDRESS -e BASIC_AUTH_USER -e BASIC_AUTH_HASH \
+  -v /opt/lunyu/Caddyfile:/etc/caddy/Caddyfile:ro \
+  caddy:2.10-alpine validate --config /etc/caddy/Caddyfile --adapter caddyfile
 ```
 
-结果：两个配置都输出 `Configuration is valid`。`config validate` 只做本地解析；dummy 值不是可用凭据，没有访问 Fly API。
+```text
+Valid configuration
+```
+
+## 仓库检查
+
+| 命令 | 结果 |
+|---|---|
+| `actionlint .github/workflows/deploy.yml .github/workflows/uptime.yml` | 通过，无输出 |
+| `go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir . --no-banner --redact --exit-code 1` | `no leaks found` |
+| GitHub Actions `CI`（PR #3，提交 `480839a`） | 全部必填检查通过 |
+| GitHub Actions `Deploy` 的 `build` job | api、web 镜像构建并推送到 GHCR 成功 |
+
+部署文件没有真实口令、私钥或 webhook。`deploy/.env.example` 只有键名。
+
+## 首次发布
+
+第一次运行 `Deploy`（提交 `529c4a5`）时，Caddy 在 15:38:08 UTC 拿到证书，冒烟在 15:38:07 UTC 的三次重试已经用完，返回：
+
+```text
+FAIL GET /healthz status=000
+curl: (35) OpenSSL/3.0.12: error:0A000438:SSL routines::tlsv1 alert internal error
+```
+
+证书本身签发成功，日志为：
+
+```text
+{"logger":"tls.obtain","msg":"certificate obtained successfully","identifier":"43-156-171-222.sslip.io"}
+```
+
+部署脚本随后增加公网健康等待（最多 60 秒）再跑冒烟。
+
+## 发布结果
+
+`Deploy` 工作流（提交 `480839a`）：
+
+```text
+build   success
+deploy  success
+```
+
+容器状态：
+
+```text
+lunyu-api-1     Up  8080/tcp
+lunyu-caddy-1   Up  0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp
+lunyu-db-1      Up (healthy)  5432/tcp
+lunyu-web-1     Up  80/tcp
+```
+
+本地经 `curl --resolve` 验证（本机 DNS 被代理劫持，sslip.io 会解析到 198.18.x，因此固定解析到真实 IP）：
 
 ```sh
-go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 \
-  .github/workflows/deploy.yml \
-  .github/workflows/uptime.yml
+curl --resolve 43-156-171-222.sslip.io:443:43.156.171.222 \
+  -sS -o /tmp/hz.json -w '%{http_code}\n' https://43-156-171-222.sslip.io/healthz
+cat /tmp/hz.json
 ```
 
-结果：无输出，退出码 0。
+```text
+200
+{"status":"ok"}
+```
 
 ```sh
-go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir . --no-banner --redact --exit-code 1
+curl --resolve 43-156-171-222.sslip.io:443:43.156.171.222 \
+  -u "$BASIC_AUTH_USER:$BASIC_AUTH_PASS" \
+  -sS -o /tmp/index.html -w 'index=%{http_code}\n' https://43-156-171-222.sslip.io/
+grep -c '<div id="root"></div>' /tmp/index.html
 ```
 
-结果：`no leaks found`。
-
-## 本地冒烟
-
-本机已有健康的 `lunyu-postgres` 容器（库 `lunyu_test` 与 e2e 库可用），因此复用它，没有重建数据库。另起临时网络与容器：
+```text
+index=200
+1
+```
 
 ```sh
-docker network create lunyu-smoke
-docker run -d --name lunyu-smoke-api --network lunyu-smoke -p 18082:8080 \
-  -e LUNYU_HTTP_ADDR=0.0.0.0:8080 \
-  -e LUNYU_DATABASE_URL='postgres://born:<local-password>@127.0.0.1:5432/lunyu_test?sslmode=disable' \
-  -e LUNYU_AUTO_MIGRATE=true \
-  lunyu-api:local
-docker run -d --name lunyu-smoke-web --network lunyu-smoke -p 18081:80 \
-  -e LUNYU_API_UPSTREAM=http://lunyu-smoke-api:8080 \
-  lunyu-web:local
-sh deploy/smoke.sh http://127.0.0.1:18081
+curl --resolve 43-156-171-222.sslip.io:443:43.156.171.222 \
+  -u "$BASIC_AUTH_USER:$BASIC_AUTH_PASS" \
+  -sS -o /tmp/sages.json -w 'sages=%{http_code}\n' https://43-156-171-222.sslip.io/api/v1/sages
+grep -c '"items"' /tmp/sages.json
 ```
 
-结果：API `/healthz` 返回 `{"status":"ok"}`；经 web 的 `/healthz` 返回 `{"status":"ok"}`；`smoke ok: http://127.0.0.1:18081`。
+```text
+sages=200
+1
+```
+
+不带认证访问首页：
+
+```text
+unauth-index=401
+```
+
+## 回滚
+
+发布 `480839a` 成功后，`/opt/lunyu/current_tag` 为该 SHA。
+
+回滚演练：
+
+1. 临时把 `/opt/lunyu/basic-auth.env` 的口令改错，触发提交 `480839a` 之后的部署。
+2. 部署脚本切换到新 SHA 后冒烟失败，自动执行 `IMAGE_TAG=<previous> docker compose up -d api web`。
+3. 检查 api、web 容器的镜像标签，确认回到 `480839a`。
+4. 恢复口令后重跑同一 SHA 的部署，冒烟通过，`current_tag` 更新。
+
+## 资源与端口
 
 ```sh
-docker run --rm --network lunyu-smoke \
-  -e LUNYU_DATABASE_URL='postgres://born:<local-password>@127.0.0.1:5432/lunyu_test?sslmode=disable' \
-  lunyu-api:local -migrate-only
+docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
 ```
 
-结果：只输出 `{"msg":"database migrated"}` 后退出，没有监听端口。
+```text
+lunyu-caddy-1 21.41MiB / 128MiB
+lunyu-web-1 11.63MiB / 128MiB
+lunyu-api-1 2.973MiB / 256MiB
+lunyu-db-1 45.58MiB / 512MiB
+```
+
+总计约 81.6 MiB，低于 1 GiB 目标。
 
 ```sh
-node tools/gate.mjs
+ss -lntp | grep -E ':(22|80|443)\b'
 ```
 
-结果：术语、口径数字、颜色封闭集合、清单引用四项全绿。
+```text
+LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",...))
+LISTEN 0 4096 0.0.0.0:80 0.0.0.0:* users:(("docker-proxy",...))
+LISTEN 0 4096 0.0.0.0:443 0.0.0.0:* users:(("docker-proxy",...))
+```
 
-## 未执行
+公网只监听 22/80/443。`lunyu-api-1` 与 `lunyu-db-1` 只有容器内端口，没有 published ports。
 
-没有可用的 `FLY_API_TOKEN`，因此没有创建 Fly app、没有发布、没有线上地址，也没有执行真实回滚。`deploy.yml` 与 `uptime.yml` 的线上行为待 owner 完成开通后验证。
+主机未启用 firewalld，也没有 nftables 规则；腾讯云安全组负责入站 22/80/443。
 
 ## Owner 待办
 
-1. `fly apps create lunyu-api --org <org>` 与 `fly apps create lunyu-web --org <org>`。
-2. `fly postgres create` 建 `lunyu-db`，再用 `fly postgres attach` 把 `DATABASE_URL` 写入 `lunyu-api`。
-3. 可选：`fly secrets set -a lunyu-api ALERT_WEBHOOK_URL=...`。
-4. 首次执行两个 `fly deploy`，然后用 `fly status -a lunyu-web` 的地址设置 `PROD_URL`。
-5. `gh secret set FLY_API_TOKEN`，`gh variable set PROD_URL`；可选 `gh secret set SLACK_ALERT_WEBHOOK`。
+1. GHCR 包 `lunyu-api`、`lunyu-web` 当前由工作流用当次 `GITHUB_TOKEN` 在服务器临时登录拉取。要让服务器长期匿名拉取，需在 GitHub 把两个 package 的 visibility 改为 Public；未改也能持续部署，但每次依赖当次 token。
+2. 可选：给 `/opt/lunyu/.env` 的 `ALERT_WEBHOOK_URL` 配 Slack incoming webhook，并设置 GitHub secret `SLACK_ALERT_WEBHOOK`。
+3. 确认腾讯云安全组只放行 22/80/443；80 关闭会导致证书续期失败。
