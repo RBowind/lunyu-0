@@ -53,6 +53,16 @@ wait_for_db() {
   return 1
 }
 
+wait_for_public_health() {
+  local attempt code
+  for attempt in $(seq 1 30); do
+    code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "https://${SITE_ADDRESS}/healthz" || true)
+    [[ $code == "200" ]] && return 0
+    sleep 2
+  done
+  return 1
+}
+
 write_image_tag() {
   local tag=$1
   if grep -q '^IMAGE_TAG=' /opt/lunyu/.env; then
@@ -86,6 +96,10 @@ fi
 
 if ! "${compose[@]}" up -d --remove-orphans; then
   fail "docker compose up failed"
+fi
+
+if ! wait_for_public_health; then
+  log "public health did not become ready before smoke"
 fi
 
 if ! /bin/sh /opt/lunyu/smoke-tx.sh "https://${SITE_ADDRESS}"; then
