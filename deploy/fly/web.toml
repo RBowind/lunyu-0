@@ -1,0 +1,26 @@
+app = "lunyu-web"
+primary_region = "hkg"
+
+[build]
+  dockerfile = "../../apps/web/Dockerfile"
+
+[env]
+  LUNYU_API_UPSTREAM = "http://lunyu-api.internal:8080"
+
+[http_service]
+  internal_port = 80
+  force_https = true
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

@@ -1,0 +1,26 @@
+app = "lunyu-api"
+primary_region = "hkg"
+
+[build]
+  dockerfile = "../../services/api/Dockerfile"
+
+[env]
+  LUNYU_HTTP_ADDR = "0.0.0.0:8080"
+  LUNYU_AUTO_MIGRATE = "false"
+  LUNYU_LOG_LEVEL = "info"
+  LUNYU_LLM = "fake"
+
+[deploy]
+  release_command = "/lunyu-api -migrate-only"
+
+[checks.healthz]
+  type = "http"
+  port = 8080
+  path = "/healthz"
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "20s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

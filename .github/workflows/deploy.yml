@@ -1,0 +1,116 @@
+name: Deploy
+
+on:
+  workflow_run:
+    workflows:
+      - CI
+    types:
+      - completed
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy-demo
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      PROD_URL: ${{ vars.PROD_URL }}
+    steps:
+      - name: Require deployment credentials
+        run: |
+          if [ -z "${FLY_API_TOKEN:-}" ]; then
+            echo "::error::GitHub secret FLY_API_TOKEN is not set. See deploy/README.md."
+            exit 1
+          fi
+          if [ -z "${PROD_URL:-}" ]; then
+            echo "::error::Repository variable PROD_URL is not set. See deploy/README.md."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: superfly/flyctl-actions/setup-flyctl@1.6
+
+      - name: Record current api image
+        id: api_previous
+        run: |
+          image=$(flyctl releases -a lunyu-api --json |
+            jq -r '[.[] | select(.Status == "complete")][0].ImageRef // empty')
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy api
+        id: api
+        env:
+          PREVIOUS_IMAGE: ${{ steps.api_previous.outputs.image }}
+        run: |
+          set -euo pipefail
+          if ! flyctl deploy . --config deploy/fly/api.toml --remote-only --yes; then
+            if [ -n "$PREVIOUS_IMAGE" ]; then
+              flyctl deploy . --config deploy/fly/api.toml --image "$PREVIOUS_IMAGE" \
+                --rollback --yes --skip-release-command || true
+            fi
+            exit 1
+          fi
+
+      - name: Record current web image
+        id: web_previous
+        run: |
+          image=$(flyctl releases -a lunyu-web --json |
+            jq -r '[.[] | select(.Status == "complete")][0].ImageRef // empty')
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy web
+        id: web
+        env:
+          PREVIOUS_IMAGE: ${{ steps.web_previous.outputs.image }}
+        run: |
+          set -euo pipefail
+          if ! flyctl deploy . --config deploy/fly/web.toml --remote-only --yes; then
+            if [ -n "$PREVIOUS_IMAGE" ]; then
+              flyctl deploy . --config deploy/fly/web.toml --image "$PREVIOUS_IMAGE" \
+                --rollback --yes --skip-release-command || true
+            fi
+            exit 1
+          fi
+
+      - name: Smoke test
+        id: smoke
+        run: sh deploy/smoke.sh "$PROD_URL"
+
+      - name: Roll back web
+        if: failure() && steps.web.outcome == 'success'
+        env:
+          PREVIOUS_IMAGE: ${{ steps.web_previous.outputs.image }}
+        run: |
+          if [ -z "$PREVIOUS_IMAGE" ]; then
+            echo "::warning::no previous web release; skipping rollback"
+            exit 0
+          fi
+          flyctl deploy . --config deploy/fly/web.toml --image "$PREVIOUS_IMAGE" \
+            --rollback --yes --skip-release-command
+
+      - name: Roll back api
+        if: failure() && steps.api.outcome == 'success'
+        env:
+          PREVIOUS_IMAGE: ${{ steps.api_previous.outputs.image }}
+        run: |
+          if [ -z "$PREVIOUS_IMAGE" ]; then
+            echo "::warning::no previous api release; skipping rollback"
+            exit 0
+          fi
+          flyctl deploy . --config deploy/fly/api.toml --image "$PREVIOUS_IMAGE" \
+            --rollback --yes --skip-release-command

@@ -46,6 +46,7 @@ pnpm dev
 | `services/api/Dockerfile` | 服务端多阶段镜像；静态二进制、非 root 运行 |
 | `.github/workflows/ci.yml` | 按目录过滤的合并前流水线 |
 | `.github/workflows/nightly.yml` | 全量端到端、性能、视觉与安全扫描 |
+| `deploy/` | Fly.io demo 环境的 app 配置、冒烟脚本、部署与运行手册 |
 | `design/source/` | Open Design 导出的设计源，只读 |
 | `design/baseline/` | 每个画面的基准图 |
 | `design/screens.md` | 画面、状态与源文件清单 |
@@ -178,6 +179,10 @@ docker run --rm -p 8081:80 \
 
 带内容哈希的 `/assets/` 长缓存，`index.html` 缓存 60 秒，其余路由回落 `index.html`。
 
+## 部署
+
+Fly.io demo 环境的开通、发布、迁移、回滚、密钥轮换与告警处理见 `deploy/README.md`。公网只开 web，API 只走 Fly 私网。
+
 ## 文档怎么读
 
 先读 `docs/prd.md` §1 到 §4，弄清产品是什么、给谁、这一版做什么。界面以 `design/baseline/` 的图为准。接口契约与数据模型在 `docs/tech-specs/lunyu-0-tech-spec.md` §3 与 §5。议题的验收项与实现记录在 `.scratch/lunyu-0-v1/issues/`。
@@ -188,4 +193,4 @@ docker run --rm -p 8081:80 \
 - 游客设备标识与出口地址直接取请求头，可伪造；游客会话认领只凭游客标识。这两项需要可信代理或服务端签名身份。
 - 模型只有假实现，真实供应商未接。
 - 性能数据来自 Playwright 与 Chrome DevTools 协议模拟，未在中端安卓真机测量。
-- 部署目标未定；两个镜像只定义运行契约，不含编排、TLS、密钥与回滚配置。
+- Fly.io 环境按 demo 定位：假模型、开发态鉴权、可伪造的游客标识，不能当作生产环境。
