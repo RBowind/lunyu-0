@@ -135,6 +135,13 @@ var _ = Describe("GET /api/v1/sages", func() {
 })
 
 var _ = Describe("健康检查", func() {
+	It("平台健康检查返回 ok", func() {
+		response := get(newServer(&fakeLister{}, &fakeReady{err: errors.New("db down")}), "/healthz")
+
+		Expect(response.Code).To(Equal(http.StatusOK))
+		Expect(response.Body.String()).To(ContainSubstring(`"status":"ok"`))
+	})
+
 	It("存活检查不依赖数据库", func() {
 		response := get(newServer(&fakeLister{}, &fakeReady{err: errors.New("db down")}), "/livez")
 

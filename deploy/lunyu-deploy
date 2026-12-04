@@ -1,0 +1,123 @@
+#!/bin/bash
+set -uo pipefail
+
+log() {
+  printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"
+}
+
+fail() {
+  log "ERROR: $*"
+  exit 2
+}
+
+command=${SSH_ORIGINAL_COMMAND:-}
+if [[ ! $command =~ ^deploy[[:space:]]+([0-9a-f]{40})$ ]]; then
+  fail "expected: deploy <40-hex-commit-sha>"
+fi
+sha=${BASH_REMATCH[1]}
+
+ghcr_token=""
+if [[ ! -t 0 ]]; then
+  IFS= read -r ghcr_token || true
+fi
+if [[ -n $ghcr_token ]]; then
+  printf '%s' "$ghcr_token" | docker login ghcr.io -u RBowind --password-stdin >/dev/null || fail "ghcr login failed"
+fi
+
+cd /opt/lunyu || fail "/opt/lunyu is missing"
+[[ -f /opt/lunyu/compose.yaml ]] || fail "/opt/lunyu/compose.yaml is missing"
+[[ -f /opt/lunyu/.env ]] || fail "/opt/lunyu/.env is missing"
+[[ -f /opt/lunyu/smoke-tx.sh ]] || fail "/opt/lunyu/smoke-tx.sh is missing"
+
+set -a
+# shellcheck disable=SC1091
+. /opt/lunyu/.env
+set +a
+
+if [[ -f /opt/lunyu/basic-auth.env ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  . /opt/lunyu/basic-auth.env
+  set +a
+fi
+
+compose=(docker compose --project-directory /opt/lunyu -f /opt/lunyu/compose.yaml)
+
+wait_for_db() {
+  local attempt status
+  for attempt in $(seq 1 60); do
+    status=$(docker inspect --format '{{.State.Health.Status}}' lunyu-db-1 2>/dev/null || true)
+    [[ $status == "healthy" ]] && return 0
+    sleep 2
+  done
+  return 1
+}
+
+wait_for_public_health() {
+  local attempt code
+  for attempt in $(seq 1 30); do
+    code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "https://${SITE_ADDRESS}/healthz" || true)
+    [[ $code == "200" ]] && return 0
+    sleep 2
+  done
+  return 1
+}
+
+write_image_tag() {
+  local tag=$1
+  if grep -q '^IMAGE_TAG=' /opt/lunyu/.env; then
+    sed -i "s|^IMAGE_TAG=.*|IMAGE_TAG=${tag}|" /opt/lunyu/.env
+  else
+    printf '\nIMAGE_TAG=%s\n' "$tag" >> /opt/lunyu/.env
+  fi
+}
+
+previous=""
+if [[ -f /opt/lunyu/current_tag ]]; then
+  previous=$(cat /opt/lunyu/current_tag)
+fi
+printf '%s\n' "$previous" > /opt/lunyu/previous_tag
+
+export IMAGE_TAG=$sha
+
+log "deploying $sha (previous: ${previous:-none})"
+if ! "${compose[@]}" pull; then
+  fail "docker compose pull failed"
+fi
+
+if ! "${compose[@]}" up -d db || ! wait_for_db; then
+  fail "database did not become healthy"
+fi
+
+if ! "${compose[@]}" run --rm api -migrate-only; then
+  log "migration failed; web and api were not switched"
+  exit 1
+fi
+
+if ! "${compose[@]}" up -d --remove-orphans; then
+  fail "docker compose up failed"
+fi
+
+if ! wait_for_public_health; then
+  log "public health did not become ready before smoke"
+fi
+
+if ! /bin/sh /opt/lunyu/smoke-tx.sh "https://${SITE_ADDRESS}"; then
+  log "smoke failed after switching to $sha"
+  if [[ -n $previous ]]; then
+    log "rolling back api and web to $previous"
+    if IMAGE_TAG=$previous "${compose[@]}" up -d api web && /bin/sh /opt/lunyu/smoke-tx.sh "https://${SITE_ADDRESS}"; then
+      write_image_tag "$previous"
+      log "rollback to $previous succeeded"
+    else
+      log "rollback to $previous also failed"
+    fi
+  else
+    log "no previous tag is available for rollback"
+  fi
+  exit 1
+fi
+
+write_image_tag "$sha"
+printf '%s\n' "$sha" > /opt/lunyu/current_tag
+log "deploy $sha succeeded"

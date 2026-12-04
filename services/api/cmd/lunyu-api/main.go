@@ -4,7 +4,9 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -26,23 +28,80 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
+	if err := mainErr(); err != nil {
 		slog.Error("lunyu-api stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	cfg, err := config.Load()
+func mainErr() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	deps := runner{
+		loadConfig: config.Load,
+		migrate:    migrateDatabase,
+		serve:      serveHTTP,
+	}
+	return run(ctx, os.Args[1:], deps)
+}
+
+type options struct {
+	migrateOnly bool
+}
+
+type runner struct {
+	loadConfig func() (config.Config, error)
+	migrate    func(context.Context, config.Config, *slog.Logger) error
+	serve      func(context.Context, config.Config, *slog.Logger) error
+}
+
+func run(ctx context.Context, args []string, deps runner) error {
+	opts, err := parseOptions(args)
+	if err != nil {
+		return err
+	}
+	cfg, err := deps.loadConfig()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(logger)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	if opts.migrateOnly {
+		return deps.migrate(ctx, cfg, logger)
+	}
+	return deps.serve(ctx, cfg, logger)
+}
 
+func parseOptions(args []string) (options, error) {
+	var opts options
+	flags := flag.NewFlagSet("lunyu-api", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.BoolVar(&opts.migrateOnly, "migrate-only", false, "apply database migrations and exit")
+	if err := flags.Parse(args); err != nil {
+		return options{}, err
+	}
+	if flags.NArg() != 0 {
+		return options{}, fmt.Errorf("unexpected arguments: %v", flags.Args())
+	}
+	return opts, nil
+}
+
+func migrateDatabase(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+	pool, err := database.Open(ctx, cfg.Database, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := postgres.Migrate(ctx, pool); err != nil {
+		return fmt.Errorf("migrate database: %w", err)
+	}
+	logger.Info("database migrated")
+	return nil
+}
+
+func serveHTTP(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	pool, err := database.Open(ctx, cfg.Database, cfg.DatabaseURL)
 	if err != nil {
 		return err
@@ -112,7 +171,10 @@ func run() error {
 		Addr: cfg.HTTPAddr,
 		Handler: apihandler.NewServerWithAccounts(
 			useCase, pool, conversationUseCases, accountUseCases, guestRemaining, codeUseCases, logger,
-		).Handler(),
+		).WithAlerts(apihandler.NewAlertNotifier(apihandler.AlertConfig{
+			WebhookURL: cfg.AlertWebhookURL,
+			Logger:     logger,
+		})).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

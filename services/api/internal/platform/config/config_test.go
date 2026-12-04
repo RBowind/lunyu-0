@@ -25,6 +25,8 @@ func setRequired(t *testing.T) {
 		"LUNYU_FAKE_MATCH_EMPTY",
 		"LUNYU_LLM_FIRST_TOKEN_TIMEOUT",
 		"LUNYU_LLM_TOTAL_TIMEOUT",
+		"ALERT_WEBHOOK_URL",
+		"DATABASE_URL",
 	} {
 		t.Setenv(key, "")
 	}
@@ -47,6 +49,35 @@ func TestLoadRequiresDatabaseURL(t *testing.T) {
 
 	if _, err := config.Load(); err == nil {
 		t.Fatal("want an error when LUNYU_DATABASE_URL is absent")
+	}
+}
+
+func TestLoadFallsBackToDatabaseURL(t *testing.T) {
+	setRequired(t)
+	t.Setenv("LUNYU_DATABASE_URL", "")
+	t.Setenv("DATABASE_URL", "postgres://attached/db")
+
+	cfg, err := config.Load()
+
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.DatabaseURL != "postgres://attached/db" {
+		t.Fatalf("database url = %q, want DATABASE_URL fallback", cfg.DatabaseURL)
+	}
+}
+
+func TestLoadReadsAlertWebhookURL(t *testing.T) {
+	setRequired(t)
+	t.Setenv("ALERT_WEBHOOK_URL", "https://hooks.example.test/services/demo")
+
+	cfg, err := config.Load()
+
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.AlertWebhookURL != "https://hooks.example.test/services/demo" {
+		t.Fatalf("alert webhook = %q", cfg.AlertWebhookURL)
 	}
 }
 

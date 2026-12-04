@@ -1,0 +1,19 @@
+{$SITE_ADDRESS} {
+	encode gzip zstd
+
+	log {
+		output stdout
+		format console
+	}
+
+	handle /healthz {
+		reverse_proxy web:80
+	}
+
+	handle {
+		basic_auth {
+			{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+		}
+		reverse_proxy web:80
+	}
+}

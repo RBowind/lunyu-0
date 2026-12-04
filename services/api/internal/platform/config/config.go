@@ -14,6 +14,7 @@ import (
 type Config struct {
 	HTTPAddr        string
 	DatabaseURL     string
+	AlertWebhookURL string
 	CatalogCacheTTL time.Duration
 	AutoMigrate     bool
 	LogLevel        slog.Level
@@ -48,7 +49,10 @@ func Load() (Config, error) {
 	}
 	databaseURL := os.Getenv("LUNYU_DATABASE_URL")
 	if databaseURL == "" {
-		return Config{}, fmt.Errorf("LUNYU_DATABASE_URL is required")
+		databaseURL = os.Getenv("DATABASE_URL")
+	}
+	if databaseURL == "" {
+		return Config{}, fmt.Errorf("LUNYU_DATABASE_URL or DATABASE_URL is required")
 	}
 
 	cacheTTL, err := durationEnv("LUNYU_CATALOG_CACHE_TTL", 5*time.Minute)
@@ -100,6 +104,7 @@ func Load() (Config, error) {
 	return Config{
 		HTTPAddr:        httpAddr,
 		DatabaseURL:     databaseURL,
+		AlertWebhookURL: os.Getenv("ALERT_WEBHOOK_URL"),
 		CatalogCacheTTL: cacheTTL,
 		AutoMigrate:     autoMigrate,
 		LogLevel:        logLevel,
