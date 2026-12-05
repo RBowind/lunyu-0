@@ -40,6 +40,10 @@
   backdrop-filter: blur(12px);
   border-bottom: var(--border-hairline) solid var(--color-line);
 }
+.ly-appbar--home {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-1);
+}
 .ly-appbar__back {
   display: inline-flex; align-items: center; justify-content: center;
   width: var(--touch-min); height: var(--touch-min);
