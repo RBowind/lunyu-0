@@ -21,6 +21,18 @@ import type { StreamEvent } from '../domain/streamEvent';
 
 const directory = createDirectoryPayload();
 const topic = '一个人怎样才算真的把一件事想清楚了？';
+const GROUP_IDS: readonly number[] = [3, 4, 1, 6, 15, 2, 5, 55];
+const GROUP_NAMES: readonly string[] = [
+  '孔子',
+  '老子',
+  '苏格拉底',
+  '庄子',
+  '王阳明',
+  '亚里士多德',
+  '柏拉图',
+  '尼采',
+];
+const GROUP_ANSWERS = GROUP_NAMES.map((name) => `${name}说`);
 
 const GUEST_VIEWER: Viewer = {
   authed: false,
@@ -245,22 +257,32 @@ beforeEach(() => {
 describe('群聊页', () => {
   it('匹配中只显示阵容占位与正在匹配，任何时刻不出现 0 位', async () => {
     let answered = false;
+    const events: StreamEvent[] = [seatsEvent(GROUP_IDS)];
+    GROUP_IDS.forEach((sageId, index) => {
+      events.push(
+        seatStart(index + 1, sageId),
+        seatDelta(index + 1, GROUP_ANSWERS[index] ?? ''),
+        seatDone(index + 1),
+      );
+    });
+    events.push(settledEvent());
     const { rounds } = renderGroup({
-      conversationId: 'group-one',
+      conversationId: 'group-eight',
       messages: () =>
         answered
           ? page([
               { id: 'user-1', seq: 1, role: 'user', sageId: null, content: topic, status: 'done' },
-              { id: 'm1', seq: 2, role: 'sage', sageId: 3, content: '孔子说', status: 'done' },
+              ...GROUP_IDS.map((sageId, index) => ({
+                id: `m${String(index + 1)}`,
+                seq: index + 2,
+                role: 'sage' as const,
+                sageId,
+                content: GROUP_ANSWERS[index] ?? '',
+                status: 'done' as const,
+              })),
             ])
           : emptyPage(),
-      events: [
-        seatsEvent([3]),
-        seatStart(1, 3),
-        seatDelta(1, '孔子说'),
-        seatDone(1),
-        settledEvent(),
-      ],
+      events,
       delayMs: 25,
       onRound: () => {
         answered = true;
@@ -274,13 +296,17 @@ describe('群聊页', () => {
     expect(screen.queryByText(/0 位/)).toBeNull();
 
     await waitFor(() => expect(document.querySelector('.ly-roster__count')).not.toBeNull());
-    expect(document.querySelector('.ly-roster__count')?.textContent).toBe('阵容 1 位');
+    expect(document.querySelector('.ly-roster__count')?.textContent).toBe('阵容 8 位');
+    expect(document.querySelectorAll('.ly-roster__stack img')).toHaveLength(8);
+    expect(document.querySelector('.ly-roster__source')?.textContent).toBe(
+      '九个海域中，八海各一位',
+    );
     expect(rounds()).toBe(1);
   });
 
   it('定下阵容后按座位逐位应答，同一时刻至多一处正在说，结束后阵容仍在', async () => {
-    const ids = [3, 4, 1];
-    const answers = ['孔子说', '老子说', '苏格拉底说'];
+    const ids = GROUP_IDS;
+    const answers = GROUP_ANSWERS;
     let answered = false;
     const events: StreamEvent[] = [seatsEvent(ids)];
     ids.forEach((sageId, index) => {
@@ -319,7 +345,7 @@ describe('群聊页', () => {
 
     expect(await screen.findByText('正在按话题匹配阵容')).toBeVisible();
     await waitFor(() =>
-      expect(document.querySelector('.ly-roster__count')?.textContent).toBe('阵容 3 位'),
+      expect(document.querySelector('.ly-roster__count')?.textContent).toBe('阵容 8 位'),
     );
     expect(await screen.findByText('孔子')).toBeVisible();
     expect(screen.getByText('老子')).toBeVisible();
@@ -332,7 +358,7 @@ describe('群聊页', () => {
       const speaking = document.querySelectorAll('.ly-turn.is-speaking').length;
       maxSpeaking = Math.max(maxSpeaking, speaking);
       if (speaking > 0) sawSpeaking = true;
-      if (screen.queryByText('苏格拉底说') !== null && screen.queryByText('孔子说') !== null) break;
+      if (screen.queryByText(GROUP_ANSWERS.at(-1) ?? '') !== null) break;
       await act(async () => {
         await delay(10);
       });
@@ -341,16 +367,17 @@ describe('群聊页', () => {
     expect(maxSpeaking).toBe(1);
 
     await waitFor(() => expect(screen.queryByText('正在说')).toBeNull());
-    expect(await screen.findByText('孔子说')).toBeVisible();
-    expect(screen.getByText('老子说')).toBeVisible();
-    expect(screen.getByText('苏格拉底说')).toBeVisible();
-    expect(document.querySelector('.ly-roster__count')?.textContent).toBe('阵容 3 位');
+    for (const answer of GROUP_ANSWERS) {
+      expect(await screen.findByText(answer)).toBeVisible();
+    }
+    expect(document.querySelector('.ly-roster__count')?.textContent).toBe('阵容 8 位');
+    expect(document.querySelectorAll('.ly-roster__stack img')).toHaveLength(8);
     expect(rounds()).toBe(1);
   });
 
   it('轮到谁只有谁正在说，其余座位思考中，说完自动接替下一位', async () => {
-    const ids = [3, 4, 1];
-    const answers = ['孔子说', '老子说', '苏格拉底说'];
+    const ids = GROUP_IDS;
+    const answers = GROUP_ANSWERS;
     let answered = false;
     let balanceFish = 10_000;
     let reads = 0;
@@ -399,15 +426,15 @@ describe('群聊页', () => {
     };
 
     await emit(seatsEvent(ids));
-    await waitFor(() => expect(document.querySelectorAll('.ly-turn')).toHaveLength(3));
-    // 开轮后还没轮到任何一位：三位都想着一句话。
-    expect(screen.getAllByText('思考中')).toHaveLength(3);
+    await waitFor(() => expect(document.querySelectorAll('.ly-turn')).toHaveLength(8));
+    // 开轮后还没轮到任何一位：八位都想着一句话。
+    expect(screen.getAllByText('思考中')).toHaveLength(8);
     expect(screen.queryByText('正在说')).toBeNull();
 
     await emit(seatStart(1, 3));
     expect(screen.getAllByText('正在说')).toHaveLength(1);
     expect(screen.getByText('正在说').closest('.ly-turn')).toHaveTextContent('孔子');
-    expect(screen.getAllByText('思考中')).toHaveLength(2);
+    expect(screen.getAllByText('思考中')).toHaveLength(7);
 
     await emit(seatDelta(1, answers[0] ?? ''));
     expect(screen.getByText('孔子说')).toBeVisible();
@@ -418,29 +445,28 @@ describe('群聊页', () => {
     await emit(seatStart(2, 4));
     expect(screen.getAllByText('正在说')).toHaveLength(1);
     expect(screen.getByText('正在说').closest('.ly-turn')).toHaveTextContent('老子');
-    expect(screen.getAllByText('思考中')).toHaveLength(1);
+    expect(screen.getAllByText('思考中')).toHaveLength(6);
 
     balanceFish = 10_000 - 40 * ids.length;
     answered = true;
-    await emit(
-      seatDelta(2, answers[1] ?? ''),
-      seatDone(2),
-      seatStart(3, 1),
-      seatDelta(3, answers[2] ?? ''),
-      seatDone(3),
-      settledEvent(),
-    );
+    const rest: StreamEvent[] = [];
+    for (let seat = 2; seat <= ids.length; seat += 1) {
+      if (seat > 2) rest.push(seatStart(seat, ids[seat - 1] ?? 0));
+      rest.push(seatDelta(seat, answers[seat - 1] ?? ''), seatDone(seat));
+    }
+    rest.push(settledEvent());
+    await emit(...rest);
     await act(async () => {
       controlled.close();
       await delay(200);
     });
 
-    expect(await screen.findByText('苏格拉底说')).toBeVisible();
+    expect(await screen.findByText(GROUP_ANSWERS.at(-1) ?? '')).toBeVisible();
     expect(screen.queryByText('正在说')).toBeNull();
     expect(screen.queryByText('思考中')).toBeNull();
-    // 轮末余额只刷一次：三位各扣 40，界面一次到位。
+    // 轮末余额只刷一次：八位各扣 40，界面一次到位。
     expect(reads).toBe(2);
-    expect(document.querySelector('.ly-balance')?.textContent).toBe('9,880鱼元');
+    expect(document.querySelector('.ly-balance')?.textContent).toBe('9,680鱼元');
   }, 20_000);
 
   it('流式期间输入位只有停止键，没有发送与点名', async () => {
@@ -487,7 +513,7 @@ describe('开桌前的资料门槛', () => {
     const fake = createFakePort({
       conversationId: 'group-profile',
       messages: () => emptyPage(),
-      events: [seatsEvent([3, 4, 1]), seatStart(1, 3), seatDelta(1, '答'), seatDone(1)],
+      events: [seatsEvent(GROUP_IDS), seatStart(1, 3), seatDelta(1, '答'), seatDone(1)],
       onRound: (arguments_) => started.push(arguments_),
     });
     renderApp(['/group/new'], {
@@ -527,8 +553,14 @@ describe('鱼元的圆桌', () => {
   const answered = (): MessagePage =>
     page([
       { id: 'user-1', seq: 1, role: 'user', sageId: null, content: topic, status: 'done' },
-      { id: 'm1', seq: 2, role: 'sage', sageId: 3, content: '孔子说', status: 'done' },
-      { id: 'm2', seq: 3, role: 'sage', sageId: 4, content: '老子说', status: 'done' },
+      ...GROUP_IDS.map((sageId, index) => ({
+        id: `m${String(index + 1)}`,
+        seq: index + 2,
+        role: 'sage' as const,
+        sageId,
+        content: GROUP_ANSWERS[index] ?? '',
+        status: 'done' as const,
+      })),
     ]);
 
   it('余额不足一条时输入位转虚线并改成补额，不开桌', async () => {
@@ -614,7 +646,7 @@ describe('鱼元的圆桌', () => {
             ])
           : emptyPage(),
       events: [
-        seatsEvent([3, 4, 1]),
+        seatsEvent(GROUP_IDS),
         seatStart(1, 3),
         seatDelta(1, '孔子说'),
         seatDone(1),
@@ -674,7 +706,7 @@ describe('鱼元的圆桌', () => {
             ])
           : emptyPage(),
       events: [
-        seatsEvent([3, 4, 1]),
+        seatsEvent(GROUP_IDS),
         seatStart(1, 3),
         seatDelta(1, '孔子说'),
         seatDone(1),
@@ -697,14 +729,19 @@ describe('鱼元的圆桌', () => {
 
 describe('轮后的追问与点名', () => {
   const followupTopic = '那要怎样才算想清楚？';
-  const roster: readonly number[] = [3, 4, 1];
+  const roster: readonly number[] = GROUP_IDS;
 
   const settledMessages = (): MessagePage =>
     page([
       { id: 'user-1', seq: 1, role: 'user', sageId: null, content: topic, status: 'done' },
-      { id: 'm1', seq: 2, role: 'sage', sageId: 3, content: '孔子说', status: 'done' },
-      { id: 'm2', seq: 3, role: 'sage', sageId: 4, content: '老子说', status: 'done' },
-      { id: 'm3', seq: 4, role: 'sage', sageId: 1, content: '苏格拉底说', status: 'done' },
+      ...GROUP_IDS.map((sageId, index) => ({
+        id: `m${String(index + 1)}`,
+        seq: index + 2,
+        role: 'sage' as const,
+        sageId,
+        content: GROUP_ANSWERS[index] ?? '',
+        status: 'done' as const,
+      })),
     ]);
 
   function laterMessages(items: readonly { sageId: number; content: string }[]): MessagePage {
@@ -713,7 +750,7 @@ describe('轮后的追问与点名', () => {
       ...base.items,
       ...items.map((item, index) => ({
         id: `n${String(index + 1)}`,
-        seq: 5 + index,
+        seq: base.items.length + 1 + index,
         role: 'sage' as const,
         sageId: item.sageId,
         content: item.content,
@@ -722,9 +759,9 @@ describe('轮后的追问与点名', () => {
     ]);
   }
 
-  it('轮结清后追问沿用原阵容，三位各答一次并在轮末刷新余额', async () => {
+  it('轮结清后追问沿用原阵容，八位各答一次并在轮末刷新余额', async () => {
     const started: StartRoundArguments[] = [];
-    const answers = ['孔子答', '老子答', '苏格拉底答'];
+    const answers = GROUP_NAMES.map((name) => `${name}答`);
     let answered = false;
     let balanceFish = 10_000;
     let reads = 0;
@@ -754,8 +791,8 @@ describe('轮后的追问与点名', () => {
       type: 'round_settled',
       roundId: 'r2',
       status: 'settled',
-      chargedCount: 3,
-      balanceFish: 9_880,
+      chargedCount: 8,
+      balanceFish: 9_680,
     });
 
     const fake = createFakePort({
@@ -774,7 +811,7 @@ describe('轮后的追问与点名', () => {
       onEmit: (event) => {
         if (event.type === 'round_settled') {
           answered = true;
-          balanceFish = 9_880;
+          balanceFish = 9_680;
         }
       },
       mePort,
@@ -792,15 +829,15 @@ describe('轮后的追问与点名', () => {
     expect(started[0]?.mentionSageId).toBeUndefined();
     expect(started[0]?.input).toBe(followupTopic);
 
-    // 追问不再发 seats 事件，界面照原阵容摆出三位并逐位落笔。
-    expect(await screen.findByText('孔子答')).toBeVisible();
-    expect(await screen.findByText('老子答')).toBeVisible();
-    expect(await screen.findByText('苏格拉底答')).toBeVisible();
-    expect(document.querySelector('.ly-roster__count')?.textContent).toBe('阵容 3 位');
+    // 追问不再发 seats 事件，界面照原阵容摆出八位并逐位落笔。
+    for (const answer of answers) {
+      expect(await screen.findByText(answer)).toBeVisible();
+    }
+    expect(document.querySelector('.ly-roster__count')?.textContent).toBe('阵容 8 位');
 
-    // 轮末一口气刷新余额：三位各扣 40。
+    // 轮末一口气刷新余额：八位各扣 40。
     await waitFor(() =>
-      expect(document.querySelector('.ly-balance')?.textContent).toBe('9,880鱼元'),
+      expect(document.querySelector('.ly-balance')?.textContent).toBe('9,680鱼元'),
     );
     expect(reads).toBe(2);
   });
@@ -837,10 +874,10 @@ describe('轮后的追问与点名', () => {
     await userEvent.click(await screen.findByRole('button', { name: '点名一位智者' }));
 
     const sheet = await screen.findByRole('dialog', { name: '点名一位智者' });
-    expect(within(sheet).getByRole('button', { name: '孔子' })).toBeVisible();
-    expect(within(sheet).getByRole('button', { name: '老子' })).toBeVisible();
-    expect(within(sheet).getByRole('button', { name: '苏格拉底' })).toBeVisible();
-    expect(within(sheet).queryByRole('button', { name: '庄子' })).toBeNull();
+    for (const name of GROUP_NAMES) {
+      expect(within(sheet).getByRole('button', { name })).toBeVisible();
+    }
+    expect(within(sheet).getAllByRole('button')).toHaveLength(9);
     expect(within(sheet).queryByRole('button', { name: '悉达多-乔达摩' })).toBeNull();
 
     await userEvent.click(within(sheet).getByRole('button', { name: '老子' }));
@@ -857,9 +894,9 @@ describe('轮后的追问与点名', () => {
     expect(await screen.findByText('老子答')).toBeVisible();
     expect(screen.queryByText('孔子答')).toBeNull();
     expect(screen.queryByText('苏格拉底答')).toBeNull();
-    expect(document.querySelector('.ly-roster__count')?.textContent).toBe('阵容 3 位');
-    // 四位应答都在页面上：原阵容三位，加上被点者新答的一条，没有多余座位。
-    expect(document.querySelectorAll('.ly-turn')).toHaveLength(4);
+    expect(document.querySelector('.ly-roster__count')?.textContent).toBe('阵容 8 位');
+    // 九条应答都在页面上：原阵容八位，加上被点者新答的一条，没有多余座位。
+    expect(document.querySelectorAll('.ly-turn')).toHaveLength(9);
   });
   it('某一位中断后停在暂停态，行内给两个出口，余下座位不自动开跑', async () => {
     const fake = createFakePort({
@@ -867,7 +904,7 @@ describe('轮后的追问与点名', () => {
       messages: emptyPage,
       events: [
         ackEvent(),
-        seatsEvent([3, 4, 1]),
+        seatsEvent(GROUP_IDS),
         seatStart(1, 3),
         seatDelta(1, '孔子说'),
         seatDone(1),
@@ -886,8 +923,9 @@ describe('轮后的追问与点名', () => {
     expect(screen.getAllByText('这一位没说完')).toHaveLength(2);
     expect(screen.getByText('孔子说')).toBeVisible();
     expect(screen.getByText('老子说')).toBeVisible();
+    expect(document.querySelector('.ly-roster__count')?.textContent).toBe('阵容 8 位');
     // 余下座位仍停在思考中，不自动开跑。
-    expect(screen.getAllByText('思考中')).toHaveLength(1);
+    expect(screen.getAllByText('思考中')).toHaveLength(6);
     expect(screen.queryByText('苏格拉底说')).toBeNull();
     expect(screen.queryByText('正在说')).toBeNull();
     expect(fake.continues()).toHaveLength(0);
@@ -915,7 +953,7 @@ describe('轮后的追问与点名', () => {
           : emptyPage(),
       events: [
         ackEvent(),
-        seatsEvent([3, 4, 1]),
+        seatsEvent(GROUP_IDS),
         seatStart(1, 3),
         seatDelta(1, '孔子说'),
         seatDone(1),
@@ -977,7 +1015,7 @@ describe('轮后的追问与点名', () => {
           : emptyPage(),
       events: [
         ackEvent(),
-        seatsEvent([3, 4, 1]),
+        seatsEvent(GROUP_IDS),
         seatStart(1, 3),
         seatDelta(1, '孔子说'),
         seatDone(1),
@@ -1025,7 +1063,7 @@ describe('轮后的追问与点名', () => {
       messages: emptyPage,
       events: [
         ackEvent(),
-        seatsEvent([3, 4, 1]),
+        seatsEvent(GROUP_IDS),
         seatStart(1, 3),
         seatDelta(1, '孔子说'),
         seatDone(1),
@@ -1057,8 +1095,14 @@ describe('群聊的游客态', () => {
   const answered = (): MessagePage =>
     page([
       { id: 'user-1', seq: 1, role: 'user', sageId: null, content: topic, status: 'done' },
-      { id: 'm1', seq: 2, role: 'sage', sageId: 3, content: '孔子说', status: 'done' },
-      { id: 'm2', seq: 3, role: 'sage', sageId: 4, content: '老子说', status: 'done' },
+      ...GROUP_IDS.map((sageId, index) => ({
+        id: `m${String(index + 1)}`,
+        seq: index + 2,
+        role: 'sage' as const,
+        sageId,
+        content: GROUP_ANSWERS[index] ?? '',
+        status: 'done' as const,
+      })),
     ]);
 
   it('顶部提醒条写明剩余次数并可登录，输入框与发送按钮不同名', async () => {

@@ -79,7 +79,13 @@ test.describe('游客次数', () => {
     await page
       .getByRole('textbox', { name: /还剩 \d+ 次，问点要紧的/ })
       .fill('第四问：还能再问吗？');
+    const refusal = page.waitForResponse(
+      (response) => response.url().includes('/rounds') && response.request().method() === 'POST',
+    );
     await page.getByRole('button', { name: '发送' }).click();
+    const response = await refusal;
+    expect(response.status()).toBe(429);
+    expect(await response.json()).toMatchObject({ code: 'GUEST_EXHAUSTED' });
     await expectExhaustedDialog(page);
     await expect(page.getByText('第四问：还能再问吗？')).toHaveCount(0);
 

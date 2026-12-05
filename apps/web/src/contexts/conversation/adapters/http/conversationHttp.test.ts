@@ -348,8 +348,8 @@ describe('游客会话适配器', () => {
     expect(headers.get('Authorization')).toBeNull();
   });
 
-  it('游客次数用尽映射为 guest-exhausted', async () => {
-    const { port } = makePort(() => jsonResponse({ code: 'GUEST_EXHAUSTED' }, 403), {
+  it.each([429, 403])('游客次数用尽（%i）映射为 guest-exhausted', async (status) => {
+    const { port } = makePort(() => jsonResponse({ code: 'GUEST_EXHAUSTED' }, status), {
       mode: 'guest',
       credentials: () => ({ kind: 'guest', guestId: 'guest-1' }),
     });
