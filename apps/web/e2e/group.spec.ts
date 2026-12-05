@@ -18,10 +18,10 @@ test('首页提题后开一轮群聊：匹配定阵容，按座位逐位应答',
   await expect(page).toHaveURL(/\/group\/[0-9a-f-]+$/);
   const rosterCount = page.locator('.ly-roster__count');
   await expect(rosterCount).toBeVisible({ timeout: 20_000 });
-  const rosterText = (await rosterCount.textContent()) ?? '';
-  const seats = Number(/\d+/.exec(rosterText)?.[0] ?? '0');
-  expect(seats).toBeGreaterThanOrEqual(3);
-  expect(seats).toBeLessThanOrEqual(7);
+  await expect(rosterCount).toHaveText('阵容 8 位');
+  const seats = 8;
+  await expect(page.locator('.ly-roster__stack img')).toHaveCount(8);
+  await expect(page.locator('.ly-roster__source')).toHaveText('九个海域中，八海各一位');
 
   await expect(page.getByText('0 位')).toHaveCount(0);
   await expect(page.locator('.ly-thread__card')).toContainText('今天的问题');
@@ -36,5 +36,5 @@ test('首页提题后开一轮群聊：匹配定阵容，按座位逐位应答',
     expect(body.trim().length).toBeGreaterThan(0);
   }
   await expect(page.locator('.ly-turn__state')).toHaveCount(0);
-  await expect(page.locator('.ly-roster__count')).toHaveText(rosterText.trim());
+  await expect(page.locator('.ly-roster__count')).toHaveText('阵容 8 位');
 });

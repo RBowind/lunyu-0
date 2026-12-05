@@ -131,9 +131,23 @@
     color: var(--color-ink);
   }
 
-  /* 点名浮层：设计源有入口（输入位旁的 @ 按钮），浮层内沿用智者墙的三列排布。 */
+  /* 点名浮层：设计源有入口（输入位旁的 @ 按钮）；8 位在 390 宽下排成两行。 */
   .ly-mention__wall {
+    grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
     margin-top: var(--space-4);
+  }
+
+  /* 阵容条在 390 宽下把来源说明放到第二行；8 个头像与计数不挤出右边界。 */
+  .ly-roster {
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+  }
+
+  .ly-roster__source {
+    flex-basis: 100%;
+    font-size: var(--text-micro);
+    line-height: var(--leading-micro);
+    color: var(--color-ink-muted);
   }
 
   /* 往顶部翻页的入口与进度：键盘、读屏与触屏都能用同一枚按钮。 */

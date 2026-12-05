@@ -71,9 +71,8 @@ test('登录后开一轮群聊：同一时刻只有一处正在说，每位一�
   await expect(page).toHaveURL(/\/group\/[0-9a-f-]+$/);
   const roster = page.locator('.ly-roster__count');
   await expect(roster).toBeVisible({ timeout: 20_000 });
-  const seats = Number(/\d+/.exec((await roster.textContent()) ?? '')?.[0] ?? '0');
-  expect(seats).toBeGreaterThanOrEqual(3);
-  expect(seats).toBeLessThanOrEqual(7);
+  await expect(roster).toHaveText('阵容 8 位');
+  const seats = 8;
 
   // 开轮后先落座，此时一位都没说完，余额还没动。
   await expect(page.locator('.ly-balance')).toHaveText(beforeText);
@@ -111,8 +110,8 @@ test('轮结清后追问沿用原阵容，点名只让被点者答一条', async
 
   const roster = page.locator('.ly-roster__count');
   await expect(roster).toBeVisible({ timeout: 20_000 });
-  const seats = Number(/\d+/.exec((await roster.textContent()) ?? '')?.[0] ?? '0');
-  expect(seats).toBeGreaterThanOrEqual(3);
+  await expect(roster).toHaveText('阵容 8 位');
+  const seats = 8;
 
   await watchSeatLabels(page);
   const afterFirst = fishOf(await page.locator('.ly-balance').textContent());
