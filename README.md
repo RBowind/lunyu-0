@@ -19,7 +19,7 @@ export LUNYU_AUTO_MIGRATE=true
 go run ./cmd/lunyu-api
 ```
 
-`LUNYU_HTTP_ADDR` 与 `LUNYU_DATABASE_URL` 必填。`LUNYU_AUTO_MIGRATE=true` 在启动时执行 `migrations/` 并写入 43 位智者种子。
+`LUNYU_HTTP_ADDR` 与 `LUNYU_DATABASE_URL` 必填。`LUNYU_AUTO_MIGRATE=true` 在启动时执行 `migrations/` 并写入 54 位智者种子。
 
 模型当前只有假实现：首字延迟、断流、空应答、匹配为空分别由 `LUNYU_FAKE_FIRST_TOKEN_DELAY`、`LUNYU_FAKE_CUT_AFTER_CHARS`、`LUNYU_FAKE_EMPTY`、`LUNYU_FAKE_MATCH_EMPTY` 控制。
 
