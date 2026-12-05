@@ -322,7 +322,7 @@ func (uc *ContinueRound) continueSeat(
 
 	stream, err := uc.generator.Generate(upstreamCtx, GenerateRequest{
 		Sage: sage, Input: round.UserInput, Written: message.Content, Earlier: earlier,
-		Seat: seatNumberOf(message),
+		Seat: seatNumberOf(message), GroupRules: GroupCouncilRules,
 	})
 	if err != nil {
 		uc.cutGroup(ctx, message, message.FirstTextAt, round, billing, sink)

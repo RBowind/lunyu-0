@@ -233,7 +233,7 @@ var _ = Describe("续写暂停的群聊轮", func() {
 
 	seedPausedGroup := func() {
 		repository.conversation = groupConversation()
-		repository.conversation.Seats = []int{3, 4, 1}
+		repository.conversation.Seats = councilSeatIDs()
 		repository.conversationFound = true
 		repository.roundStates[roundID] = conversation.Round{
 			ID: roundID, ConversationID: "conv-group", Seq: 1, RequestID: "req-group",

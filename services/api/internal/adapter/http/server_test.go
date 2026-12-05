@@ -54,7 +54,7 @@ var _ = Describe("GET /api/v1/sages", func() {
 				ID: 3, Name: "孔子", Title: "思想家 · 教育家",
 				LifeLabel: "前551 — 前479", PortraitURL: "assets/portraits/sage-3.webp",
 				Welcome: "仁者爱人。", Questions: []string{"问一", "问二", "问三"},
-				Status: catalog.StatusOnline,
+				Status: catalog.StatusOnline, SeaGroup: "human_sages", CharacterType: "human",
 			},
 			{
 				ID: 1, Name: "苏格拉底", Title: "古希腊哲学家",
@@ -71,20 +71,24 @@ var _ = Describe("GET /api/v1/sages", func() {
 		var body struct {
 			Total int `json:"total"`
 			Items []struct {
-				ID          int      `json:"id"`
-				Name        string   `json:"name"`
-				Title       string   `json:"title"`
-				LifeLabel   string   `json:"lifeLabel"`
-				PortraitURL string   `json:"portraitUrl"`
-				Welcome     string   `json:"welcome"`
-				Questions   []string `json:"questions"`
-				Status      string   `json:"status"`
+				ID            int      `json:"id"`
+				Name          string   `json:"name"`
+				Title         string   `json:"title"`
+				SeaGroup      string   `json:"seaGroup"`
+				CharacterType string   `json:"characterType"`
+				LifeLabel     string   `json:"lifeLabel"`
+				PortraitURL   string   `json:"portraitUrl"`
+				Welcome       string   `json:"welcome"`
+				Questions     []string `json:"questions"`
+				Status        string   `json:"status"`
 			} `json:"items"`
 		}
 		Expect(json.Unmarshal(response.Body.Bytes(), &body)).To(Succeed())
 		Expect(body.Total).To(Equal(2))
 		Expect(body.Items).To(HaveLen(2))
 		Expect(body.Items[0].ID).To(Equal(3))
+		Expect(body.Items[0].SeaGroup).To(Equal("human_sages"))
+		Expect(body.Items[0].CharacterType).To(Equal("human"))
 		Expect(body.Items[0].LifeLabel).To(Equal("前551 — 前479"))
 		Expect(body.Items[0].PortraitURL).To(Equal("assets/portraits/sage-3.webp"))
 		Expect(body.Items[0].Questions).To(HaveLen(3))
@@ -135,6 +139,13 @@ var _ = Describe("GET /api/v1/sages", func() {
 })
 
 var _ = Describe("健康检查", func() {
+	It("通用健康检查不查数据库并返回 ok", func() {
+		response := get(newServer(&fakeLister{}, &fakeReady{err: errors.New("db down")}), "/api/health")
+
+		Expect(response.Code).To(Equal(http.StatusOK))
+		Expect(response.Body.String()).To(Equal("{\"status\":\"ok\"}\n"))
+	})
+
 	It("存活检查不依赖数据库", func() {
 		response := get(newServer(&fakeLister{}, &fakeReady{err: errors.New("db down")}), "/livez")
 

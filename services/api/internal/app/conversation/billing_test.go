@@ -163,11 +163,7 @@ var _ = Describe("群聊按条计费", func() {
 		input      app.StartRoundInput
 	)
 
-	online := []app.SageProfile{
-		{ID: 3, Name: "孔子", Persona: "你是孔子。"},
-		{ID: 4, Name: "老子", Persona: "你是老子。"},
-		{ID: 1, Name: "苏格拉底", Persona: "你是苏格拉底。"},
-	}
+	online := councilProfiles()
 
 	BeforeEach(func() {
 		repository = newFakeRepository()
@@ -184,7 +180,7 @@ var _ = Describe("群聊按条计费", func() {
 		sink = &eventRecorder{}
 		quota = &fakeGuestQuota{}
 		use = app.NewStartRound(
-			repository, sages, profiles, billing, generator, &fakeMatcher{ids: []int{3, 4, 1}},
+			repository, sages, profiles, billing, generator, &fakeMatcher{ids: councilSeatIDs()},
 			fakeClock{now: testNow}, app.NewGuestRoundQuota(quota, fakeClock{now: testNow}),
 			app.StreamConfig{},
 		)
@@ -197,12 +193,12 @@ var _ = Describe("群聊按条计费", func() {
 	It("每位首字各计一条，轮末条数等于已计费条数", func() {
 		Expect(use.Execute(context.Background(), input, sink)).To(Succeed())
 
-		Expect(billing.charges).To(HaveLen(3))
+		Expect(billing.charges).To(HaveLen(conversation.CouncilSeats))
 		Expect(repository.settled.status).To(Equal(conversation.RoundSettled))
-		Expect(repository.settled.chargedCount).To(Equal(3))
-		Expect(sink.settled[0].chargedCount).To(Equal(3))
+		Expect(repository.settled.chargedCount).To(Equal(conversation.CouncilSeats))
+		Expect(sink.settled[0].chargedCount).To(Equal(conversation.CouncilSeats))
 		Expect(sink.settled[0].balanceFish).NotTo(BeNil())
-		Expect(*sink.settled[0].balanceFish).To(Equal(int64(10_000 - 3*40)))
+		Expect(*sink.settled[0].balanceFish).To(Equal(int64(10_000 - conversation.CouncilSeats*40)))
 	})
 
 	It("某位首字时余额不足：该位定稿中断、余下座位不再生成、轮直接结清为 halted", func() {

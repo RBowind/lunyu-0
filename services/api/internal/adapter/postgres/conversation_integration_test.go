@@ -16,6 +16,7 @@ import (
 var (
 	conversationRepository *postgres.ConversationRepository
 	sageDirectory          *postgres.ConversationSageDirectory
+	councilSeats           = []int{3, 4, 1, 6, 15, 2, 5, 55}
 )
 
 func conversationRepo() *postgres.ConversationRepository {
@@ -281,7 +282,7 @@ var _ = Describe("群聊存储", func() {
 		}
 		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
 
-		seats := []int{3, 4, 1}
+		seats := councilSeats
 		round := conversation.Round{
 			ID: app.NewID(), ConversationID: item.ID, RequestID: "req-1",
 			Trigger: conversation.TriggerQuestion, UserInput: "一个人怎样才算想清楚？",
@@ -307,7 +308,7 @@ var _ = Describe("群聊存储", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(storedRound.Seq).To(Equal(1))
 		Expect(storedUser.Seq).To(Equal(1))
-		Expect(storedReplies).To(HaveLen(3))
+		Expect(storedReplies).To(HaveLen(conversation.CouncilSeats))
 		for index, reply := range storedReplies {
 			Expect(reply.Seq).To(Equal(index + 2))
 			Expect(reply.SeatOrder).NotTo(BeNil())
@@ -323,9 +324,9 @@ var _ = Describe("群聊存储", func() {
 
 		items, err := conversationRepo().ListMessages(ctx, item.ID, nil, 10)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(items).To(HaveLen(4))
+		Expect(items).To(HaveLen(conversation.CouncilSeats + 1))
 		Expect(items[0].SeatOrder).NotTo(BeNil())
-		Expect(*items[0].SeatOrder).To(Equal(3))
+		Expect(*items[0].SeatOrder).To(Equal(conversation.CouncilSeats))
 	})
 
 	It("每位说完的正文按座位顺序落库，座位号 1..N 且正文非空", func(ctx SpecContext) {
@@ -337,7 +338,7 @@ var _ = Describe("群聊存储", func() {
 		}
 		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
 
-		seats := []int{3, 4, 1}
+		seats := councilSeats
 		round := conversation.Round{
 			ID: app.NewID(), ConversationID: item.ID, RequestID: "req-1",
 			Trigger: conversation.TriggerQuestion, UserInput: "一个人怎样才算想清楚？",
@@ -361,7 +362,10 @@ var _ = Describe("群聊存储", func() {
 		_, _, storedReplies, err := conversationRepo().CreateGroupRound(ctx, round, user, replies, seats, nil)
 		Expect(err).NotTo(HaveOccurred())
 
-		texts := []string{"仁者爱人。", "道可道，非常道。", "我唯一知道的是我一无所知。"}
+		texts := []string{
+			"仁者爱人。", "道可道，非常道。", "我唯一知道的是我一无所知。", "逍遥游。",
+			"知行合一。", "求知是人的本性。", "理念论。", "超人哲学。",
+		}
 		for index, reply := range storedReplies {
 			Expect(conversationRepo().MarkMessageSpeaking(ctx, reply.ID, now)).To(Succeed())
 			Expect(conversationRepo().AppendMessageText(ctx, reply.ID, texts[index])).To(Succeed())
@@ -393,7 +397,7 @@ var _ = Describe("群聊存储", func() {
 		}
 		Expect(conversationRepo().CreateConversation(ctx, item)).To(Succeed())
 
-		seats := []int{3, 4, 1}
+		seats := councilSeats
 		build := func(requestID string) (conversation.Round, conversation.Message, []conversation.Message) {
 			round := conversation.Round{
 				ID: app.NewID(), ConversationID: item.ID, RequestID: requestID,
@@ -427,9 +431,9 @@ var _ = Describe("群聊存储", func() {
 
 		Expect(err).NotTo(HaveOccurred())
 		Expect(storedSecond.Seq).To(Equal(2))
-		Expect(storedSecondUser.Seq).To(Equal(5))
-		Expect(storedSecondReplies[0].Seq).To(Equal(6))
-		Expect(storedSecondReplies[2].Seq).To(Equal(8))
+		Expect(storedSecondUser.Seq).To(Equal(10))
+		Expect(storedSecondReplies[0].Seq).To(Equal(11))
+		Expect(storedSecondReplies[2].Seq).To(Equal(13))
 
 		// 最近一轮按序号倒序取：追问与点名靠它拿到上一轮的话题。
 		latest, found, err := conversationRepo().LatestRound(ctx, item.ID)
@@ -443,7 +447,7 @@ var _ = Describe("群聊存储", func() {
 		profiles, err := conversationSages().OnlineSages(ctx)
 
 		Expect(err).NotTo(HaveOccurred())
-		Expect(profiles).To(HaveLen(43))
+		Expect(profiles).To(HaveLen(54))
 		for _, profile := range profiles {
 			Expect(profile.Name).NotTo(BeEmpty())
 			Expect(profile.Title).NotTo(BeEmpty())
@@ -459,7 +463,7 @@ var _ = Describe("暂停续轮存储", func() {
 
 	buildGroupRound := func(ctx SpecContext, requestID string) (conversation.Conversation, conversation.Round, []conversation.Message) {
 		now := time.Now().UTC().Truncate(time.Millisecond)
-		seats := []int{3, 4, 1}
+		seats := councilSeats
 		item := conversation.Conversation{
 			ID: app.NewID(), Kind: conversation.KindGroup,
 			OwnerType: conversation.OwnerAccount, OwnerKey: "dev:pause",
@@ -510,7 +514,7 @@ var _ = Describe("暂停续轮存储", func() {
 
 		items, err := conversationRepo().ListRoundMessages(ctx, round.ID)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(items).To(HaveLen(4))
+		Expect(items).To(HaveLen(conversation.CouncilSeats + 1))
 		Expect(items[0].Role).To(Equal(conversation.RoleUser))
 		Expect(items[1].Status).To(Equal(conversation.MessageDone))
 		Expect(items[2].Status).To(Equal(conversation.MessageCut))
@@ -548,11 +552,11 @@ var _ = Describe("暂停续轮存储", func() {
 
 		all, err := conversationRepo().ListMessages(ctx, item.ID, nil, 10)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(all).To(HaveLen(4))
+		Expect(all).To(HaveLen(conversation.CouncilSeats + 1))
 		storedConversation, found, err := conversationRepo().GetConversation(ctx, item.ID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(found).To(BeTrue())
-		Expect(storedConversation.Seats).To(Equal([]int{3, 4, 1}))
+		Expect(storedConversation.Seats).To(Equal(councilSeats))
 	})
 
 	It("另起话题时把暂停轮提前终止并保留已写内容", func(ctx SpecContext) {

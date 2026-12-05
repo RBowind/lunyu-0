@@ -305,7 +305,7 @@ func (s *Server) writeConversationError(w http.ResponseWriter, r *http.Request, 
 		status = http.StatusNotFound
 		body = errorResponse{Code: "CONVERSATION_NOT_FOUND", Message: "会话不存在"}
 	case errors.Is(err, conversationapp.ErrGuestExhausted):
-		status = http.StatusForbidden
+		status = http.StatusTooManyRequests
 		body = errorResponse{Code: "GUEST_EXHAUSTED", Message: "免费体验用完了"}
 	case errors.Is(err, conversationapp.ErrRoundInProgress):
 		status = http.StatusConflict

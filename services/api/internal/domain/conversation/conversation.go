@@ -3,11 +3,14 @@ package conversation
 
 import "time"
 
+// CouncilSeats 是群聊圆桌的固定席位数。
+const CouncilSeats = 8
+
 // MinSeats 是阵容允许的最少人数。
-const MinSeats = 3
+const MinSeats = CouncilSeats
 
 // MaxSeats 是阵容允许的最多人数。
-const MaxSeats = 7
+const MaxSeats = CouncilSeats
 
 // Kind 是会话类型。
 type Kind string

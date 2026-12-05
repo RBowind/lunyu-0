@@ -87,7 +87,30 @@ var _ = Describe("迁移", func() {
 			"select count(*) from information_schema.tables where table_schema = 'public' and table_name in ('sages','schema_migrations','conversations','rounds','messages','guest_devices','guest_ip_usage','accounts','wallets','ledger_entries','invite_codes','redeem_codes','code_redemptions')",
 		).Scan(&tableCount)).To(Succeed())
 		Expect(tableCount).To(Equal(13))
-		Expect(countSages()).To(Equal(43))
+		Expect(countSages()).To(Equal(54))
+
+		var humanCount int
+		Expect(pool.QueryRow(context.Background(),
+			"select count(*) from sages where character_type = 'human'").Scan(&humanCount)).To(Succeed())
+		Expect(humanCount).To(Equal(6))
+
+		rows, err := pool.Query(context.Background(),
+			"select sea_group, count(*) from sages group by sea_group")
+		Expect(err).NotTo(HaveOccurred())
+		defer rows.Close()
+		groups := 0
+		for rows.Next() {
+			var (
+				group string
+				count int
+			)
+			Expect(rows.Scan(&group, &count)).To(Succeed())
+			Expect(group).NotTo(BeEmpty())
+			Expect(count).To(Equal(6))
+			groups++
+		}
+		Expect(rows.Err()).NotTo(HaveOccurred())
+		Expect(groups).To(Equal(9))
 	})
 
 	It("重复执行不重复应用", func() {
@@ -96,25 +119,27 @@ var _ = Describe("迁移", func() {
 
 		var applied int
 		Expect(pool.QueryRow(context.Background(), "select count(*) from schema_migrations").Scan(&applied)).To(Succeed())
-		Expect(applied).To(Equal(10))
-		Expect(countSages()).To(Equal(43))
+		Expect(applied).To(Equal(11))
+		Expect(countSages()).To(Equal(54))
 	})
 
 	It("种子重跑不产生重复", func() {
 		migrate()
-		_, err := pool.Exec(context.Background(), "delete from schema_migrations where version = '000002_seed_sages'")
+		_, err := pool.Exec(context.Background(),
+			"delete from schema_migrations where version in ('000002_seed_sages', '000011_sages_sea_groups')")
 		Expect(err).NotTo(HaveOccurred())
 
 		migrate()
 
-		Expect(countSages()).To(Equal(43))
+		Expect(countSages()).To(Equal(54))
 	})
 
 	It("重跑种子不把已下架的智者改回上架", func() {
 		migrate()
 		_, err := pool.Exec(context.Background(), "update sages set status = 'offline' where id = 3")
 		Expect(err).NotTo(HaveOccurred())
-		_, err = pool.Exec(context.Background(), "delete from schema_migrations where version = '000002_seed_sages'")
+		_, err = pool.Exec(context.Background(),
+			"delete from schema_migrations where version in ('000002_seed_sages', '000011_sages_sea_groups')")
 		Expect(err).NotTo(HaveOccurred())
 
 		migrate()
@@ -130,13 +155,15 @@ var _ = Describe("取上架智者", func() {
 		migrate()
 	})
 
-	It("返回 43 位在线智者并按排序位排列", func(ctx SpecContext) {
+	It("返回 54 位在线智者并按排序位排列", func(ctx SpecContext) {
 		sages, err := repository.ListOnline(ctx)
 
 		Expect(err).NotTo(HaveOccurred())
-		Expect(sages).To(HaveLen(43))
-		Expect(sages[0].ID).To(Equal(60))
-		Expect(sages[0].SortOrder).To(Equal(1))
+		Expect(sages).To(HaveLen(54))
+		Expect(sages[0].ID).To(Equal(4))
+		Expect(sages[0].SortOrder).To(Equal(0))
+		Expect(sages[0].SeaGroup).To(Equal("human_sages"))
+		Expect(sages[0].CharacterType).To(Equal("human"))
 		for i := 1; i < len(sages); i++ {
 			Expect(sages[i].SortOrder).To(BeNumerically(">", sages[i-1].SortOrder))
 		}
@@ -155,6 +182,8 @@ var _ = Describe("取上架智者", func() {
 			Expect(sage.Questions).To(HaveLen(3))
 			Expect(sage.Status).To(Equal(catalog.StatusOnline))
 			Expect(sage.LifeLabel).To(Equal(catalog.DeriveLifeLabel(sage.BirthLabel, sage.DeathLabel)))
+			Expect(sage.SeaGroup).NotTo(BeEmpty())
+			Expect(sage.CharacterType).To(BeElementOf("human", "original"))
 		}
 	})
 
@@ -173,7 +202,7 @@ var _ = Describe("取上架智者", func() {
 			checked++
 		}
 		Expect(rows.Err()).NotTo(HaveOccurred())
-		Expect(checked).To(Equal(43))
+		Expect(checked).To(Equal(54))
 	})
 
 	It("下架智者不出现在目录里", func(ctx SpecContext) {
@@ -183,7 +212,7 @@ var _ = Describe("取上架智者", func() {
 		sages, err := repository.ListOnline(ctx)
 
 		Expect(err).NotTo(HaveOccurred())
-		Expect(sages).To(HaveLen(42))
+		Expect(sages).To(HaveLen(53))
 		for _, sage := range sages {
 			Expect(sage.ID).NotTo(Equal(3))
 		}

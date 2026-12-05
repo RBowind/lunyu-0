@@ -275,7 +275,7 @@ func (uc *StartRound) groupSeats(
 	topic string,
 	trigger conversation.Trigger,
 ) ([]seat, error) {
-	if len(item.Seats) >= conversation.MinSeats {
+	if len(item.Seats) == conversation.CouncilSeats {
 		return uc.seatsByID(ctx, item.Seats)
 	}
 	if trigger != conversation.TriggerQuestion {
@@ -286,29 +286,28 @@ func (uc *StartRound) groupSeats(
 	if err != nil {
 		return nil, err
 	}
-	chosen, err := uc.matcher.MatchSeats(ctx, MatchRequest{Topic: topic, Candidates: candidates})
+	ranked, err := uc.matcher.MatchSeats(ctx, MatchRequest{Topic: topic, Candidates: candidates})
 	if err != nil {
 		return nil, err
+	}
+	chosen, err := conversation.SelectCouncil(candidates, ranked)
+	if err != nil {
+		return nil, ErrMatchEmpty
 	}
 
 	byID := make(map[int]SageProfile, len(candidates))
 	for _, profile := range candidates {
 		byID[profile.ID] = profile
 	}
-	seats := make([]seat, 0, conversation.MaxSeats)
-	seen := make(map[int]bool, len(chosen))
+	seats := make([]seat, 0, conversation.CouncilSeats)
 	for _, id := range chosen {
 		profile, ok := byID[id]
-		if !ok || seen[id] {
+		if !ok {
 			continue
 		}
-		seen[id] = true
 		seats = append(seats, seat{number: len(seats) + 1, sage: profile})
-		if len(seats) == conversation.MaxSeats {
-			break
-		}
 	}
-	if len(seats) < conversation.MinSeats {
+	if len(seats) < conversation.CouncilSeats {
 		return nil, ErrMatchEmpty
 	}
 	return seats, nil

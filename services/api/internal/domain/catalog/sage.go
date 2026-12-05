@@ -26,4 +26,6 @@ type Sage struct {
 	LifeLabel     string
 	Status        Status
 	SortOrder     int
+	SeaGroup      string
+	CharacterType string
 }

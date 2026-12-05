@@ -24,18 +24,13 @@ var _ = Describe("追问与点名", func() {
 		input      app.StartRoundInput
 	)
 
-	online := []app.SageProfile{
-		{ID: 3, Name: "孔子", Title: "思想家", Thoughts: []string{"仁"}, Persona: "你是孔子。"},
-		{ID: 4, Name: "老子", Title: "道家始祖", Thoughts: []string{"道"}, Persona: "你是老子。"},
-		{ID: 1, Name: "苏格拉底", Title: "古希腊哲学家", Thoughts: []string{"认识你自己"}, Persona: "你是苏格拉底。"},
-		{ID: 6, Name: "庄子", Title: "道家代表", Thoughts: []string{"逍遥"}, Persona: "你是庄子。"},
-	}
+	online := councilProfiles()
 	previousTopic := "一个人怎样才算真的把一件事想清楚了？"
 
 	BeforeEach(func() {
 		repository = newFakeRepository()
 		repository.conversation = groupConversation()
-		repository.conversation.Seats = []int{3, 4, 1}
+		repository.conversation.Seats = councilSeatIDs()
 		repository.conversationFound = true
 		repository.latestRound = conversation.Round{
 			ID: "round-1", ConversationID: "conv-group", Seq: 1, RequestID: "req-1",
@@ -49,7 +44,7 @@ var _ = Describe("追问与点名", func() {
 		}
 		sages = &fakeSages{profiles: online, byID: byID}
 		generator = &fakeGenerator{chunks: []app.Delta{{Text: "答"}}}
-		matcher = &fakeMatcher{ids: []int{3, 4, 1}}
+		matcher = &fakeMatcher{ids: councilSeatIDs()}
 		profiles = &fakeProfiles{completed: true}
 		billing = newFakeBilling()
 		sink = &eventRecorder{}
@@ -75,38 +70,48 @@ var _ = Describe("追问与点名", func() {
 			"seat_start", "delta", "seat_done",
 			"seat_start", "delta", "seat_done",
 			"seat_start", "delta", "seat_done",
+			"seat_start", "delta", "seat_done",
+			"seat_start", "delta", "seat_done",
+			"seat_start", "delta", "seat_done",
+			"seat_start", "delta", "seat_done",
+			"seat_start", "delta", "seat_done",
 			"round_settled",
 		}))
-		Expect([]int{sink.seatStarts[0].sageID, sink.seatStarts[1].sageID, sink.seatStarts[2].sageID}).
-			To(Equal([]int{3, 4, 1}))
-		Expect([]int{sink.seatStarts[0].seat, sink.seatStarts[1].seat, sink.seatStarts[2].seat}).
-			To(Equal([]int{1, 2, 3}))
-		Expect(repository.createdGroupSeats[0]).To(Equal([]int{3, 4, 1}))
+		startedIDs := make([]int, 0, len(sink.seatStarts))
+		startedSeats := make([]int, 0, len(sink.seatStarts))
+		for _, start := range sink.seatStarts {
+			startedIDs = append(startedIDs, start.sageID)
+			startedSeats = append(startedSeats, start.seat)
+		}
+		Expect(startedIDs).To(Equal(councilSeatIDs()))
+		Expect(startedSeats).To(Equal([]int{1, 2, 3, 4, 5, 6, 7, 8}))
+		Expect(repository.createdGroupSeats[0]).To(Equal(councilSeatIDs()))
 		Expect(repository.createdRounds[0].Trigger).To(Equal(conversation.TriggerFollowup))
 	})
 
 	It("追问的生成请求带上上一轮话题与当轮阵容", func() {
 		Expect(use.Execute(context.Background(), input, sink)).To(Succeed())
 
-		Expect(generator.requests).To(HaveLen(3))
+		Expect(generator.requests).To(HaveLen(conversation.CouncilSeats))
 		for _, request := range generator.requests {
 			Expect(request.Context).NotTo(BeNil())
 			Expect(request.Context.Trigger).To(Equal(conversation.TriggerFollowup))
 			Expect(request.Context.Topic).To(Equal(previousTopic))
-			Expect(request.Context.Seats).To(Equal([]string{"孔子", "老子", "苏格拉底"}))
+			Expect(request.Context.Seats).To(Equal([]string{"孔子", "老子", "苏格拉底", "庄子", "王阳明", "亚里士多德", "柏拉图", "尼采"}))
 			Expect(request.Input).To(Equal(input.Input))
+			Expect(request.GroupRules).To(Equal(app.GroupCouncilRules))
 		}
 	})
 
 	It("追问按本轮应答条数计费，轮末一次刷新余额", func() {
 		Expect(use.Execute(context.Background(), input, sink)).To(Succeed())
 
-		Expect(billing.charges).To(HaveLen(3))
-		Expect(billing.balance).To(Equal(int64(10_000 - 40*3)))
+		Expect(billing.charges).To(HaveLen(conversation.CouncilSeats))
+		Expect(billing.balance).To(Equal(int64(10_000 - 40*conversation.CouncilSeats)))
 		Expect(sink.settled).To(HaveLen(1))
-		Expect(sink.settled[0].chargedCount).To(Equal(3))
+		Expect(sink.settled[0].chargedCount).To(Equal(conversation.CouncilSeats))
 		Expect(sink.settled[0].balanceFish).NotTo(BeNil())
-		Expect(*sink.settled[0].balanceFish).To(Equal(int64(10_000 - 40*3)))
+		Expect(*sink.settled[0].balanceFish).To(Equal(int64(10_000 - 40*conversation.CouncilSeats)))
 		Expect(billing.balanceCalls).To(HaveLen(1))
 	})
 
@@ -128,8 +133,8 @@ var _ = Describe("追问与点名", func() {
 		Expect(generator.requests[0].Sage.Name).To(Equal("老子"))
 		Expect(generator.requests[0].Context).NotTo(BeNil())
 		Expect(generator.requests[0].Context.Trigger).To(Equal(conversation.TriggerMention))
-		Expect(generator.requests[0].Context.Seats).To(Equal([]string{"孔子", "老子", "苏格拉底"}))
-		Expect(repository.createdGroupSeats[0]).To(Equal([]int{3, 4, 1}))
+		Expect(generator.requests[0].Context.Seats).To(Equal([]string{"孔子", "老子", "苏格拉底", "庄子", "王阳明", "亚里士多德", "柏拉图", "尼采"}))
+		Expect(repository.createdGroupSeats[0]).To(Equal(councilSeatIDs()))
 		Expect(repository.createdRounds[0].MentionSageID).NotTo(BeNil())
 		Expect(*repository.createdRounds[0].MentionSageID).To(Equal(4))
 		replies := repository.groupReplies[0]
@@ -153,7 +158,7 @@ var _ = Describe("追问与点名", func() {
 	})
 
 	It("被点的不在当轮阵容里时拒绝，且不落库不扣费", func() {
-		mentioned := 6
+		mentioned := 39
 		input.Trigger = conversation.TriggerMention
 		input.MentionSageID = &mentioned
 
