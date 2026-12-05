@@ -18,4 +18,17 @@
 
 ## 课堂红绿
 
-先跑集成测试，看到第 4 次返回 403（红）；改一行状态码，再跑变 429（绿）。
+改动只有一行：`services/api/internal/adapter/http/conversations.go` 里 `ErrGuestExhausted` 对应的 `status`。
+
+红：把 `status = http.StatusTooManyRequests` 改成 `http.StatusForbidden`，再跑
+
+```sh
+cd services/api
+go test ./internal/adapter/http -count=1 -args -ginkgo.focus='游客次数用尽返回 429'
+```
+
+看到期望 429、实际 403，测试失败。
+
+绿：把状态码改回 `http.StatusTooManyRequests`，跑同一条命令，测试通过。
+
+跑这条用例不连数据库，一秒内出结果。
