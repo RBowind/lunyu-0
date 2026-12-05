@@ -5,11 +5,12 @@ import (
 	"context"
 	"errors"
 	"hash/fnv"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	app "lunyu/internal/app/conversation"
-	"lunyu/internal/domain/conversation"
 )
 
 // ErrCut 表示假实现按配置在正文中途断流。
@@ -71,31 +72,39 @@ func (g *Generator) Generate(ctx context.Context, request app.GenerateRequest) (
 	return stream, nil
 }
 
-// MatchSeats 按话题确定性挑人，同一话题总得到同一阵容；开关命中时一位也不选。
+// MatchSeats 按话题把全量候选排成确定性顺序，同一话题总得到同一顺序；开关命中时一位也不选。
 func (g *Generator) MatchSeats(ctx context.Context, request app.MatchRequest) ([]int, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if g.config.MatchEmpty || len(request.Candidates) < conversation.MinSeats {
+	if g.config.MatchEmpty {
 		return nil, nil
 	}
 
-	hash := fnv.New64a()
-	_, _ = hash.Write([]byte(request.Topic))
-	seed := hash.Sum64()
-
-	// #nosec G115 -- 取模结果不超过 7
-	count := conversation.MinSeats + int(seed%uint64(conversation.MaxSeats-conversation.MinSeats+1))
-	if count > len(request.Candidates) {
-		count = len(request.Candidates)
+	ranked := make([]rankedID, 0, len(request.Candidates))
+	for _, candidate := range request.Candidates {
+		hash := fnv.New64a()
+		_, _ = hash.Write([]byte(request.Topic))
+		_, _ = hash.Write([]byte{0})
+		_, _ = hash.Write([]byte(strconv.Itoa(candidate.ID)))
+		ranked = append(ranked, rankedID{id: candidate.ID, score: hash.Sum64()})
 	}
-	// #nosec G115 -- 取模结果小于候选人数
-	start := int((seed / 7) % uint64(len(request.Candidates)))
-	ids := make([]int, 0, count)
-	for index := 0; index < count; index++ {
-		ids = append(ids, request.Candidates[(start+index)%len(request.Candidates)].ID)
+	sort.SliceStable(ranked, func(i, j int) bool {
+		if ranked[i].score != ranked[j].score {
+			return ranked[i].score < ranked[j].score
+		}
+		return ranked[i].id < ranked[j].id
+	})
+	ids := make([]int, 0, len(ranked))
+	for _, item := range ranked {
+		ids = append(ids, item.id)
 	}
 	return ids, nil
+}
+
+type rankedID struct {
+	id    int
+	score uint64
 }
 
 // hasSeat 报告座位号是否在脚本里；座位号为 0 表示调用方没有带座位，不命中。

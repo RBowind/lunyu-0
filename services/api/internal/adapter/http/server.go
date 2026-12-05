@@ -115,9 +115,14 @@ func (s *Server) Handler() http.Handler {
 	if s.codes != nil && s.codes.Redeem != nil {
 		mux.HandleFunc("POST /api/v1/codes/redeem", s.redeemCode)
 	}
+	mux.HandleFunc("GET /api/health", s.health)
 	mux.HandleFunc("GET /livez", s.liveness)
 	mux.HandleFunc("GET /readyz", s.readiness)
 	return s.withRequestID(s.withAccessLog(mux))
+}
+
+func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, statusResponse{Status: "ok"})
 }
 
 func (s *Server) liveness(w http.ResponseWriter, _ *http.Request) {

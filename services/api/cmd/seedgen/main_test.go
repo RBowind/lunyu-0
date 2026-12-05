@@ -12,23 +12,31 @@ const sampleSages = `[
     "id": 3,
     "name": "孔子",
     "title": "思想家",
+    "seaGroup": "human_sages",
+    "characterType": "human",
     "birth": "前551",
     "death": "前479",
     "thoughts": ["仁", "礼"],
     "portrait": "assets/portraits/sage-3.webp",
     "welcome": "有朋自远方来。",
-    "questions": ["何为仁？", "何为礼？", "何为学？"]
+    "questions": ["何为仁？", "何为礼？", "何为学？"],
+    "personaPrompt": "你是孔子，思想家。",
+    "sortOrder": 0
   },
   {
     "id": 4,
     "name": "O'Neil",
     "title": "航海者",
+    "seaGroup": "origin",
+    "characterType": "original",
     "birth": "1900",
     "death": "",
     "thoughts": ["远航"],
     "portrait": "assets/portraits/sage-4.webp",
     "welcome": "出发。",
-    "questions": ["去哪？", "为何？", "何时？"]
+    "questions": ["去哪？", "为何？", "何时？"],
+    "personaPrompt": "你是航海者。",
+    "sortOrder": 10
   }
 ]`
 
@@ -65,16 +73,27 @@ func TestRunWritesSeedAndDownMigration(t *testing.T) {
 		"'O''Neil'",
 		"array['仁', '礼']::text[]",
 		"'前551 — 前479'",
-		"你的身份是思想家。思想脉络：仁、礼。",
+		"'origin'",
+		"'original'",
 		"'1900'",
 		"on conflict (id) do update set",
+		"sea_group = excluded.sea_group",
+		"character_type = excluded.character_type",
+		"where id not in (3, 4)",
+		"cardinality(seats) <> 8",
 	} {
 		if !strings.Contains(upSQL, want) {
 			t.Fatalf("up migration does not contain %q:\n%s", want, upSQL)
 		}
 	}
-	if got, want := string(down), "delete from sages where id in (3, 4);\n"; !strings.Contains(got, want) {
-		t.Fatalf("down migration = %q, want to contain %q", got, want)
+	for _, want := range []string{
+		"drop column if exists character_type",
+		"drop column if exists sea_group",
+		"cardinality(seats) between 3 and 7",
+	} {
+		if !strings.Contains(string(down), want) {
+			t.Fatalf("down migration does not contain %q:\n%s", want, down)
+		}
 	}
 }
 
@@ -102,6 +121,17 @@ func TestRunRejectsEmptySageList(t *testing.T) {
 	}
 }
 
+func TestRunRejectsUnknownCharacterType(t *testing.T) {
+	dir := t.TempDir()
+	err := run(writeSource(t, `[
+  {"id": 3, "name": "孔子", "title": "思想家", "seaGroup": "human_sages", "characterType": "historical",
+   "thoughts": ["仁"], "questions": ["一", "二", "三"], "personaPrompt": "你是孔子。"}
+]`), filepath.Join(dir, "up.sql"), filepath.Join(dir, "down.sql"))
+	if err == nil {
+		t.Fatal("want an error for an unknown character type")
+	}
+}
+
 func TestRunReportsUnwritableOutputs(t *testing.T) {
 	input := writeSource(t, sampleSages)
 	dir := t.TempDir()
@@ -116,10 +146,6 @@ func TestRunReportsUnwritableOutputs(t *testing.T) {
 }
 
 func TestFormattingHelpers(t *testing.T) {
-	sage := sourceSage{Title: "思想家", Thoughts: []string{"仁", "礼"}}
-	if got, want := personaPrompt(sage), "你的身份是思想家。思想脉络：仁、礼。"; got != want {
-		t.Fatalf("personaPrompt = %q, want %q", got, want)
-	}
 	if got, want := quote("O'Neil"), "'O''Neil'"; got != want {
 		t.Fatalf("quote = %q, want %q", got, want)
 	}

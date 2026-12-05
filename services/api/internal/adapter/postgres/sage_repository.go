@@ -20,7 +20,7 @@ func NewSageRepository(pool *pgxpool.Pool) *SageRepository {
 	return &SageRepository{pool: pool}
 }
 
-const listOnlineQuery = `select id, name, title, thoughts, portrait_url, welcome, questions, birth_label, death_label, status, sort_order
+const listOnlineQuery = `select id, name, title, thoughts, portrait_url, welcome, questions, birth_label, death_label, status, sort_order, sea_group, character_type
 from sages
 where status = 'online'
 order by sort_order, id`
@@ -33,7 +33,7 @@ func (r *SageRepository) ListOnline(ctx context.Context) ([]catalog.Sage, error)
 	}
 	defer rows.Close()
 
-	sages := make([]catalog.Sage, 0, 43)
+	sages := make([]catalog.Sage, 0, 54)
 	for rows.Next() {
 		var (
 			sage   catalog.Sage
@@ -51,6 +51,8 @@ func (r *SageRepository) ListOnline(ctx context.Context) ([]catalog.Sage, error)
 			&sage.DeathLabel,
 			&status,
 			&sage.SortOrder,
+			&sage.SeaGroup,
+			&sage.CharacterType,
 		); err != nil {
 			return nil, fmt.Errorf("scan online sage: %w", err)
 		}

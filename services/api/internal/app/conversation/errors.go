@@ -1,7 +1,11 @@
 // Package conversation 定义会话上下文的应用用例与外部端口。
 package conversation
 
-import "errors"
+import (
+	"errors"
+
+	domainconversation "lunyu/internal/domain/conversation"
+)
 
 var (
 	// ErrSageOffline 表示智者不存在或已下架。
@@ -21,7 +25,7 @@ var (
 	// ErrProfileIncomplete 表示账号还没填完资料，不能开轮。
 	ErrProfileIncomplete = errors.New("profile incomplete")
 	// ErrMatchEmpty 表示按话题选不出足够的在线智者。
-	ErrMatchEmpty = errors.New("match empty")
+	ErrMatchEmpty = domainconversation.ErrMatchEmpty
 	// ErrMentionNotInSeats 表示被点名的智者不在当轮阵容里。
 	ErrMentionNotInSeats = errors.New("mention not in seats")
 	// ErrRoundNotPaused 表示该轮不在暂停态，不能续写。

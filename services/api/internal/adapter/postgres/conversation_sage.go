@@ -25,9 +25,13 @@ func NewConversationSageDirectory(pool *pgxpool.Pool) *ConversationSageDirectory
 func (r *ConversationSageDirectory) OnlineSage(ctx context.Context, id int) (app.SageProfile, error) {
 	var profile app.SageProfile
 	err := r.pool.QueryRow(ctx,
-		"select id, name, title, welcome, persona_prompt, thoughts from sages where id = $1 and status = 'online'",
+		"select id, name, title, welcome, persona_prompt, thoughts, sea_group, character_type, sort_order "+
+			"from sages where id = $1 and status = 'online'",
 		id,
-	).Scan(&profile.ID, &profile.Name, &profile.Title, &profile.Welcome, &profile.Persona, &profile.Thoughts)
+	).Scan(
+		&profile.ID, &profile.Name, &profile.Title, &profile.Welcome, &profile.Persona, &profile.Thoughts,
+		&profile.SeaGroup, &profile.CharacterType, &profile.SortOrder,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return app.SageProfile{}, app.ErrSageOffline
 	}
@@ -40,7 +44,7 @@ func (r *ConversationSageDirectory) OnlineSage(ctx context.Context, id int) (app
 // OnlineSages 返回全部在线智者的档案，按目录顺序排列，供按话题选人使用。
 func (r *ConversationSageDirectory) OnlineSages(ctx context.Context) ([]app.SageProfile, error) {
 	rows, err := r.pool.Query(ctx,
-		"select id, name, title, welcome, persona_prompt, thoughts from sages "+
+		"select id, name, title, welcome, persona_prompt, thoughts, sea_group, character_type, sort_order from sages "+
 			"where status = 'online' order by sort_order, id",
 	)
 	if err != nil {
@@ -48,10 +52,13 @@ func (r *ConversationSageDirectory) OnlineSages(ctx context.Context) ([]app.Sage
 	}
 	defer rows.Close()
 
-	profiles := make([]app.SageProfile, 0, 43)
+	profiles := make([]app.SageProfile, 0, 54)
 	for rows.Next() {
 		var profile app.SageProfile
-		if err := rows.Scan(&profile.ID, &profile.Name, &profile.Title, &profile.Welcome, &profile.Persona, &profile.Thoughts); err != nil {
+		if err := rows.Scan(
+			&profile.ID, &profile.Name, &profile.Title, &profile.Welcome, &profile.Persona, &profile.Thoughts,
+			&profile.SeaGroup, &profile.CharacterType, &profile.SortOrder,
+		); err != nil {
 			return nil, fmt.Errorf("scan online sage: %w", err)
 		}
 		profiles = append(profiles, profile)
