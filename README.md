@@ -19,7 +19,7 @@ export LUNYU_AUTO_MIGRATE=true
 go run ./cmd/lunyu-api
 ```
 
-`LUNYU_HTTP_ADDR` 与 `LUNYU_DATABASE_URL` 必填。`LUNYU_AUTO_MIGRATE=true` 在启动时执行 `migrations/` 并写入 43 位智者种子。
+`LUNYU_HTTP_ADDR` 与 `LUNYU_DATABASE_URL` 必填。`LUNYU_AUTO_MIGRATE=true` 在启动时执行 `migrations/` 并写入 54 位智者种子。
 
 模型当前只有假实现：首字延迟、断流、空应答、匹配为空分别由 `LUNYU_FAKE_FIRST_TOKEN_DELAY`、`LUNYU_FAKE_CUT_AFTER_CHARS`、`LUNYU_FAKE_EMPTY`、`LUNYU_FAKE_MATCH_EMPTY` 控制。
 
@@ -119,6 +119,7 @@ node tools/gate.mjs
 ## 本地一条命令
 
 ```sh
+make dev        # 起库、起服务端（假模型）、起客户端；客户端在 http://127.0.0.1:5173
 make ci        # gate + web + web-security + api 检查 + 集成测试 + 变异测试 + e2e smoke
 make web       # 客户端类型检查、lint、格式、覆盖率、构建与体积预算
 make web-security  # 前端 gitleaks 与生产依赖审计

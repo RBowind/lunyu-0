@@ -10,7 +10,7 @@
 
 ## 1. 背景与目标
 
-首版交付一个移动优先的单页客户端与一个服务端。客户端把三屏十八态按设计源落成；服务端持有智者目录、会话与轮次、鱼元流水，把每一位智者的应答逐字送到屏幕。群聊阵容由服务端按话题一次定下，之后按座位顺序逐位生成，后一位的上下文包含前一位已落定的正文。额度与游客次数只由服务端裁定，客户端只负责显示。
+首版交付一个移动优先的单页客户端与一个服务端。客户端把三屏十八态按设计源落成；服务端持有智者目录、会话与轮次、鱼元流水，把每一位智者的应答逐字送到屏幕。群聊阵容由服务端按八海编制规则一次定下 8 席，之后按座位顺序逐位生成，后一位的上下文包含前一位已落定的正文。额度与游客次数只由服务端裁定，客户端只负责显示。
 
 成功标准，中端安卓机与 4G 网络下测量：
 
@@ -58,7 +58,7 @@ flowchart LR
 
 **目录与首页**
 
-- 客户端在冷启动与重新载入时请求一次目录接口，用返回的 43 条渲染智者墙：首屏先渲 12 位，「全部 43 位」在墙内原位展开，不新开页面。
+- 客户端在冷启动与重新载入时请求一次目录接口，用返回的 54 条渲染智者墙：按 `seaGroup` 分九个海域，每组 6 位；濠梁圣哲与八个原创海之间显示「论鱼八海」分隔。
 - 目录请求进行中，智者墙位置显示骨架与「智者墙在加载」，全程不先闪一次空态。
 - 目录请求失败且本地没有上一次结果时，只显示失败说明与「重试」；本地有上一次结果时，保留该名单并置灰，点置灰项只提示「这位智者暂时不在」，不创建会话。
 - 接口成功返回 0 条时显示「智者还没到位」与「重新载入」，不渲染占位肖像。
@@ -75,7 +75,8 @@ flowchart LR
 
 **群聊**
 
-- 点首页输入位或圆桌卡进入提题页；提交 1–1,000 字话题后，客户端建会话并以该话题开第一轮，服务端在同一事件流里从在线智者中一次选定 3–7 位作为阵容，固定在会话上。
+- 点首页输入位或圆桌卡进入提题页；提交 1–1,000 字话题后，客户端建会话并以该话题开第一轮。服务端从在线智者中生成候选排序，按八个原创海各取一位组成固定 8 席；濠梁圣哲不入选，同海不占双席，同一片海有多位候选时按排序取第一位。阵容固定在会话上。
+- 任一原创海没有可用候选、组不满 8 席时，服务端按匹配失败处理，不落库该轮。
 - 匹配未选出智者时，服务端不落库该轮，客户端显示「这一批没有可论见的智者」与「重试」，任何时刻不显示 0 位。
 - 阵容按座位顺序逐位生成，第 N 位的上下文包含本轮前 N−1 位已落定的正文；同一时刻至多一位处于「正在说」，其余座位显示「思考中」。
 - 追问在会话内新开一轮，阵容不变，全部座位重新应答；点名新开一轮，只有被点者应答一次，阵容仍在。
@@ -155,10 +156,13 @@ erDiagram
 
 - `id` int，主键 — 既有数据，沿用设计源档案的编号，编号不连续、不复用。
 - `name`、`title`、`thoughts` text[]、`portrait_url`、`welcome`、`questions` text[3]、`persona_prompt` — 后台配置。
+- `sea_group` text — 后台配置，取九组 key：`human_sages`、`origin`、`creation`、`mind`、`nurture`、`phenomena`、`order`、`inspiration`、`future`。
+- `character_type` text — 后台配置，`human` | `original`；与所属组的 `type` 一致。
 - `birth_label`、`death_label` text — 后台配置，保留「公元前」「约」「年在世」这类展示写法。
 - `life_label` text — 派生，由 `birth_label` 与 `death_label` 去前缀与「年」后以「—」拼接，只由服务端生成，客户端不再拼一遍。
 - `status` text — 后台配置，`online` | `offline`。
 - `sort_order` int — 后台配置。
+- 约束：种子共 54 位，九组各 6 位；`human_sages` 只进私聊，八个 `original` 海可进群聊编制。
 - 写入语义：后台按 `id` upsert；`status` 改 `offline` 不删行。
 
 **conversations（会话）**
@@ -168,7 +172,7 @@ erDiagram
 - `owner_type` text，`account` | `guest` — 服务端按请求凭证判定。
 - `owner_key` text — 凭证对应的账号标识，或游客设备标识。
 - `sage_id` int，可空 — 请求，`single` 时为私聊对象。
-- `seats` int[]，可空 — 服务端生成，`group` 的阵容，智者标识数组，长度 3–7；落定后本轮与后续轮都不改。
+- `seats` int[]，可空 — 服务端生成，`group` 的阵容，智者标识数组，固定长度 8；写入时约束为八海各一位，落定后本轮与后续轮都不改。
 - `created_at`、`last_activity_at` timestamptz — 服务端生成。
 - 索引：`(owner_type, owner_key, sage_id, last_activity_at desc)`，用于取某位使用者与某位智者之间最近活跃的会话。
 - 写入语义：insert-once；登录认领时按 `id` upsert 改 `owner_type` 与 `owner_key`，同一会话只改一次，不合并、不删除。认领前账号可能已有同一位智者的会话，两者都保留，取最近活跃的一条展示。会话不设结束状态，也没有超时关闭任务。
@@ -267,7 +271,7 @@ sequenceDiagram
     alt 账号余额不足
         Api-->>Web: 409 QUOTA_INSUFFICIENT
     else 游客次数用尽
-        Api-->>Web: 403 GUEST_EXHAUSTED
+        Api-->>Web: 429 GUEST_EXHAUSTED
     else 通过
         Api->>Api: 写使用者消息、写应答占位、轮置 generating
         Api-->>Web: event ack（roundId、messageId）
@@ -302,7 +306,8 @@ sequenceDiagram
 
     Web->>Api: POST /api/v1/conversations/{id}/rounds（trigger=question）
     Api->>Api: 校验、写使用者消息、建轮
-    Api->>Llm: 以 43 条在线智者的姓名、身份、思想选 3–7 位
+    Api->>Api: 以话题给 54 位在线智者排候选顺序
+    Api->>Api: 排除濠梁圣哲，八个原创海各取一位，组成固定 8 席
     alt 未选出可用阵容
         Api->>Api: 回滚该轮
         Api-->>Web: event error（MATCH_EMPTY）
@@ -326,7 +331,7 @@ sequenceDiagram
     end
 ```
 
-阵容选择用一次模型调用而不是向量检索：智者总数固定 43，姓名、身份与思想合起来是一次很短的输入，不值得为它维护一份向量索引；全量放进一次调用还让选中的理由可复现。选人结果按 `id` 回表过滤，过滤后不足 3 位按匹配失败处理，多于 7 位截到 7 位。
+阵容选择不交给模型决定。候选排序只回答同一片海里先取谁，编制规则固定为八个原创海各一位、濠梁圣哲不入选、同海不占双席；排序里先出现的海先取，某海没有出现在排序里时取该海 `sort_order` 最前的一位。八席缺一席即按匹配失败处理，不降级到更少席位。
 
 ### 4.3 状态机
 
@@ -343,7 +348,7 @@ stateDiagram-v2
     }
     state "轮次" as Round {
         [*] --> generating: 校验通过
-        generating --> settled: 全部座位定稿
+        generating --> settled: 8 席全部定稿
         generating --> paused: 某位中断，等使用者选择
         paused --> settled: 重试完成或让下一位接着跑完
         paused --> halted: 使用者另发新话题
@@ -362,7 +367,7 @@ sequenceDiagram
     Web->>Api: 开轮（X-Guest-Id、网关出口地址）
     Api->>Api: 先看两侧剩余，均未用尽才各加 1
     alt 任一侧超过 3 次
-        Api-->>Web: 403 GUEST_EXHAUSTED
+        Api-->>Web: 429 GUEST_EXHAUSTED
     else 仍有次数
         Api-->>Web: 正常开轮
     end
@@ -390,13 +395,13 @@ sequenceDiagram
 ### `GET /api/v1/sages` — 取智者目录
 
 - **请求：** 无参数。
-- **响应（成功）：** `200`，`{"total":43,"items":[{"id":3,"name":"孔子","title":"思想家 · 教育家","lifeLabel":"前551 — 前479","portraitUrl":"...","welcome":"...","questions":["...","...","..."],"status":"online"}]}`。43 条一次返回，客户端缓存到内存，进私聊不再请求。
+- **响应（成功）：** `200`，`{"total":54,"items":[{"id":4,"name":"老子","title":"道家创始人","seaGroup":"human_sages","characterType":"human","lifeLabel":"前571 — 前471","portraitUrl":"...","welcome":"...","questions":["...","...","..."],"status":"online"}]}`。54 条一次返回，`seaGroup` 取九组 key，`characterType` 取 `human` 或 `original`；客户端缓存到内存，进私聊不再请求。
 - **响应（错误）：** `503` `SERVICE_UNAVAILABLE`，客户端保留上一次结果。
 
 ### `POST /api/v1/conversations` — 建会话或取回已有私聊
 
 - **请求：** `{"kind":"single","sageId":3}` 或 `{"kind":"group"}`。
-- **响应（成功）：** `200`，`{"conversationId":"uuid","kind":"single","seats":null,"created":false}`；`group` 新建时 `created` 为 `true`，`seats` 为该会话已达成的阵容或 `null`。
+- **响应（成功）：** `200`，`{"conversationId":"uuid","kind":"single","seats":null,"created":false}`；`group` 新建时 `created` 为 `true`，`seats` 为该会话已达成的 8 席阵容或 `null`。
 - **响应（错误）：** `404` `SAGE_OFFLINE`（智者不存在或已下架）。
 
 ### `POST /api/v1/conversations/{id}/rounds` — 发起一轮
@@ -407,7 +412,7 @@ sequenceDiagram
 | 事件 | 载荷 | 出现时机 |
 |---|---|---|
 | `ack` | `{"roundId":"uuid","seq":1,"userMessageId":"uuid"}` | 轮与使用者消息落库后 |
-| `seats` | `{"seats":[{"seat":1,"sageId":3}]}` | 群聊选出阵容后，后续轮不再发 |
+| `seats` | `{"seats":[{"seat":1,"sageId":41},{"seat":2,"sageId":56},{"seat":3,"sageId":20},{"seat":4,"sageId":27},{"seat":5,"sageId":17},{"seat":6,"sageId":16},{"seat":7,"sageId":39},{"seat":8,"sageId":51}]}` | 群聊选出八席后，后续轮不再发 |
 | `seat_start` | `{"seat":1,"sageId":3,"messageId":"uuid"}` | 每位开始生成前 |
 | `delta` | `{"messageId":"uuid","text":"..."}` | 收到上游分片时，按帧合并后发出 |
 | `seat_done` | `{"messageId":"uuid","status":"done|cut","firstTextAt":"..."}` | 该位定稿 |
@@ -415,7 +420,7 @@ sequenceDiagram
 | `round_settled` | `{"roundId":"uuid","status":"settled|halted","balanceFish":9960,"chargedCount":1}` | 轮结束 |
 | `error` | `{"code":"MATCH_EMPTY|UPSTREAM_FAILED","message":"..."}` | 流已开始后的失败；额度不足走 `round_settled` 的 `halted` |
 
-- **响应（错误，流开始前）：** `401` `UNAUTHENTICATED`、`403` `GUEST_EXHAUSTED`、`409` `QUOTA_INSUFFICIENT`、`409` `ROUND_IN_PROGRESS`、`422` `MATCH_EMPTY`。
+- **响应（错误，流开始前）：** `400` `INVALID_INPUT`、`401` `UNAUTHENTICATED`、`403` `PROFILE_INCOMPLETE`、`409` `QUOTA_INSUFFICIENT`、`409` `ROUND_IN_PROGRESS`、`422` `MATCH_EMPTY`、`429` `GUEST_EXHAUSTED`。
 
 ### `POST /api/v1/rounds/{id}/continue` — 恢复一个暂停的轮
 

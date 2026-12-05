@@ -14,14 +14,7 @@ type Clock interface {
 }
 
 // SageProfile 是生成应答所需的最小智者档案。
-type SageProfile struct {
-	ID       int
-	Name     string
-	Title    string
-	Welcome  string
-	Persona  string
-	Thoughts []string
-}
+type SageProfile = conversation.SageProfile
 
 // SageDirectory 读取在线智者档案；不存在或已下架返回 ErrSageOffline。
 type SageDirectory interface {
@@ -84,6 +77,8 @@ type GenerateRequest struct {
 	History []conversation.Message
 	Context *RoundContext
 	Seat    int
+	// GroupRules 只在群聊里带上八海共议规则，私聊留空。
+	GroupRules string
 }
 
 // Generator 是文本生成端口，流式返回正文分片。

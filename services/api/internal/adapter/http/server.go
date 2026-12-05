@@ -122,6 +122,7 @@ func (s *Server) Handler() http.Handler {
 	if s.codes != nil && s.codes.Redeem != nil {
 		mux.HandleFunc("POST /api/v1/codes/redeem", s.redeemCode)
 	}
+	mux.HandleFunc("GET /api/health", s.health)
 	mux.HandleFunc("GET /healthz", s.liveness)
 	mux.HandleFunc("GET /livez", s.liveness)
 	mux.HandleFunc("GET /readyz", s.readiness)
@@ -130,6 +131,10 @@ func (s *Server) Handler() http.Handler {
 		handler = s.alerts.Middleware(handler)
 	}
 	return s.withRequestID(s.withAccessLog(handler))
+}
+
+func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, statusResponse{Status: "ok"})
 }
 
 func (s *Server) liveness(w http.ResponseWriter, _ *http.Request) {

@@ -1,6 +1,6 @@
 import type { Sage } from '../domain/sage';
 import { resolvePortrait } from './portraitAssets';
-import { ROUNDTABLE_DEMO_PORTRAIT_URLS, ROUNDTABLE_SEAT_IDS } from './roundtableSeats';
+import { ROUNDTABLE_SEAT_COUNT } from './roundtableSeats';
 
 export function RoundTableCard({
   seats,
@@ -11,11 +11,8 @@ export function RoundTableCard({
   quotaInsufficient?: boolean;
   onStart?: () => void;
 }) {
-  const portraits =
-    seats.length > 0
-      ? seats.map((sage) => resolvePortrait(sage.portraitUrl))
-      : ROUNDTABLE_DEMO_PORTRAIT_URLS.map((portraitUrl) => resolvePortrait(portraitUrl));
-  const seatCount = seats.length > 0 ? seats.length : ROUNDTABLE_SEAT_IDS.length;
+  const portraits = seats.map((sage) => resolvePortrait(sage.portraitUrl));
+  const seatCount = ROUNDTABLE_SEAT_COUNT;
 
   return (
     <section className="ly-table">
@@ -32,6 +29,7 @@ export function RoundTableCard({
           </div>
           <span className="ly-seats__count">阵容 {seatCount} 位</span>
         </div>
+        <p className="ly-table__note">八海各一位</p>
         {quotaInsufficient ? <p className="ly-table__note">鱼元用完了，补额后可以继续</p> : null}
         <div className="ly-table__foot">
           <button className="ly-btn ly-btn--primary" type="button" onClick={onStart}>

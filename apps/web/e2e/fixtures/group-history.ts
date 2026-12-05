@@ -3,8 +3,8 @@ import { runSQL } from './database';
 
 // 议题 17：预置一场 500 条消息的群聊，用来量首屏与滚动。消息与轮次直接落库，
 // 不写鱼元流水，余额与计费口径不参与性能测量。
-const SEATS = [60, 3, 1, 4, 6] as const;
-const ROUNDS = 84;
+const SEATS = [41, 56, 20, 27, 17, 16, 39, 51] as const;
+const ROUNDS = 56;
 const MESSAGE_COUNT = 500;
 
 type SeedOwner = {
@@ -40,8 +40,8 @@ function answer(round: number, seat: number): string {
 }
 
 /**
- * 500 = 83 轮 ×（1 句提问 + 5 位应答）+ 末轮（1 句提问 + 1 位应答）。
- * conversation.seats 固定为 5 位，消息 seq 从 1 连续到 500，轮次 seq 从 1 连续到 84。
+ * 500 = 55 轮 ×（1 句提问 + 8 位应答）+ 末轮（1 句提问 + 4 位应答）。
+ * conversation.seats 固定为 8 位，消息 seq 从 1 连续到 500，轮次 seq 从 1 连续到 56。
  */
 export function seedGroupHistory(owner: SeedOwner): SeededGroupHistory {
   const conversationId = randomUUID();
@@ -51,7 +51,7 @@ export function seedGroupHistory(owner: SeedOwner): SeededGroupHistory {
 
   for (let round = 1; round <= ROUNDS; round += 1) {
     const roundId = randomUUID();
-    const seatCount = round === ROUNDS ? 1 : SEATS.length;
+    const seatCount = round === ROUNDS ? 4 : SEATS.length;
     const baseMinutes = (ROUNDS - round) * 10;
     rounds.push(
       '(' +
@@ -102,7 +102,7 @@ export function seedGroupHistory(owner: SeedOwner): SeededGroupHistory {
             quote(roundId),
             String(seq),
             quote('sage'),
-            String(SEATS[seat - 1] ?? 60),
+            String(SEATS[seat - 1] ?? 41),
             String(seat),
             quote(answer(round, seat)),
             quote('done'),

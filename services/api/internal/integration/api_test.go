@@ -53,7 +53,7 @@ func seatIDs(events []sseEvent) []int {
 }
 
 var _ = Describe("GET /api/v1/sages", func() {
-	It("目录接口一次返回 43 位上架智者", func() {
+	It("目录接口一次返回 54 位上架智者", func() {
 		s := newStack(fake.Config{})
 		defer s.server.Close()
 
@@ -63,19 +63,24 @@ var _ = Describe("GET /api/v1/sages", func() {
 		var body struct {
 			Total int `json:"total"`
 			Items []struct {
-				ID          int      `json:"id"`
-				Name        string   `json:"name"`
-				Title       string   `json:"title"`
-				LifeLabel   string   `json:"lifeLabel"`
-				PortraitURL string   `json:"portraitUrl"`
-				Welcome     string   `json:"welcome"`
-				Questions   []string `json:"questions"`
-				Status      string   `json:"status"`
+				ID            int      `json:"id"`
+				Name          string   `json:"name"`
+				Title         string   `json:"title"`
+				SeaGroup      string   `json:"seaGroup"`
+				CharacterType string   `json:"characterType"`
+				LifeLabel     string   `json:"lifeLabel"`
+				PortraitURL   string   `json:"portraitUrl"`
+				Welcome       string   `json:"welcome"`
+				Questions     []string `json:"questions"`
+				Status        string   `json:"status"`
 			} `json:"items"`
 		}
 		decodeInto(raw, &body)
-		Expect(body.Total).To(Equal(43))
-		Expect(body.Items).To(HaveLen(43))
+		Expect(body.Total).To(Equal(54))
+		Expect(body.Items).To(HaveLen(54))
+		Expect(body.Items[0].ID).To(Equal(4))
+		Expect(body.Items[0].SeaGroup).To(Equal("human_sages"))
+		Expect(body.Items[0].CharacterType).To(Equal("human"))
 		Expect(body.Items[0].Name).NotTo(BeEmpty())
 		Expect(body.Items[0].Title).NotTo(BeEmpty())
 		Expect(body.Items[0].LifeLabel).NotTo(BeEmpty())
@@ -101,7 +106,7 @@ var _ = Describe("GET /api/v1/sages", func() {
 			} `json:"items"`
 		}
 		decodeInto(raw, &body)
-		Expect(body.Total).To(Equal(42))
+		Expect(body.Total).To(Equal(53))
 		for _, item := range body.Items {
 			Expect(item.ID).NotTo(Equal(3))
 		}
@@ -468,7 +473,7 @@ var _ = Describe("首字之后中断", func() {
 })
 
 var _ = Describe("群聊", func() {
-	It("开一场后阵容落在会话上，长度在 3 到 7 之间", func() {
+	It("开一场后阵容落在会话上，固定八席", func() {
 		s := newStack(fake.Config{})
 		defer s.server.Close()
 		login(s, "ref-roster")
@@ -482,8 +487,7 @@ var _ = Describe("群聊", func() {
 
 		ids := seatIDs(parseEvents(string(raw)))
 		Expect(ids).NotTo(BeEmpty())
-		Expect(len(ids)).To(BeNumerically(">=", 3))
-		Expect(len(ids)).To(BeNumerically("<=", 7))
+		Expect(ids).To(HaveLen(8))
 		stored := scalarString("select array_to_string(seats, ',') from conversations")
 		Expect(stored).To(Equal(strings.Trim(strings.Join(intsToStrings(ids), ","), ",")))
 	})
@@ -532,6 +536,8 @@ var _ = Describe("群聊", func() {
 		s := newStack(fake.Config{MatchEmpty: true})
 		defer s.server.Close()
 		login(s, "ref-nomatch")
+		_, err := pool.Exec(context.Background(), "update sages set status = 'offline' where sea_group = 'future'")
+		Expect(err).NotTo(HaveOccurred())
 		conversation := openGroup(s, "ref-nomatch")
 
 		status, raw := request(http.MethodPost,
@@ -652,7 +658,7 @@ var _ = Describe("游客次数", func() {
 			map[string]any{"requestId": requestID("guest-last"), "input": "怎么做事", "trigger": "question"},
 			headers)
 
-		Expect(status).To(Equal(http.StatusForbidden))
+		Expect(status).To(Equal(http.StatusTooManyRequests))
 		Expect(errorCode(raw)).To(Equal("GUEST_EXHAUSTED"))
 		Expect(scalarInt("select count(*) from rounds")).To(Equal(3))
 	})
@@ -698,7 +704,7 @@ var _ = Describe("游客次数", func() {
 			map[string]any{"requestId": requestID("shared-fourth"), "input": "第四问", "trigger": "followup"},
 			headers)
 
-		Expect(status).To(Equal(http.StatusForbidden))
+		Expect(status).To(Equal(http.StatusTooManyRequests))
 		Expect(errorCode(raw)).To(Equal("GUEST_EXHAUSTED"))
 		Expect(scalarInt("select count(*) from rounds")).To(Equal(3))
 	})

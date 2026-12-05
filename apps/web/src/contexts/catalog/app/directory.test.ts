@@ -14,6 +14,8 @@ const directory: SageDirectory = {
       welcome: '仁者爱人。',
       questions: ['一', '二', '三'],
       status: 'online',
+      seaGroup: 'human_sages',
+      characterType: 'human',
     },
   ],
 };

@@ -16,14 +16,16 @@ type sagesResponse struct {
 }
 
 type sageDTO struct {
-	ID          int      `json:"id"`
-	Name        string   `json:"name"`
-	Title       string   `json:"title"`
-	LifeLabel   string   `json:"lifeLabel"`
-	PortraitURL string   `json:"portraitUrl"`
-	Welcome     string   `json:"welcome"`
-	Questions   []string `json:"questions"`
-	Status      string   `json:"status"`
+	ID            int      `json:"id"`
+	Name          string   `json:"name"`
+	Title         string   `json:"title"`
+	SeaGroup      string   `json:"seaGroup"`
+	CharacterType string   `json:"characterType"`
+	LifeLabel     string   `json:"lifeLabel"`
+	PortraitURL   string   `json:"portraitUrl"`
+	Welcome       string   `json:"welcome"`
+	Questions     []string `json:"questions"`
+	Status        string   `json:"status"`
 }
 
 type errorResponse struct {
@@ -65,14 +67,16 @@ func toSageDTO(sage catalog.Sage) sageDTO {
 		questions = []string{}
 	}
 	return sageDTO{
-		ID:          sage.ID,
-		Name:        sage.Name,
-		Title:       sage.Title,
-		LifeLabel:   sage.LifeLabel,
-		PortraitURL: sage.PortraitURL,
-		Welcome:     sage.Welcome,
-		Questions:   questions,
-		Status:      string(sage.Status),
+		ID:            sage.ID,
+		Name:          sage.Name,
+		Title:         sage.Title,
+		SeaGroup:      sage.SeaGroup,
+		CharacterType: sage.CharacterType,
+		LifeLabel:     sage.LifeLabel,
+		PortraitURL:   sage.PortraitURL,
+		Welcome:       sage.Welcome,
+		Questions:     questions,
+		Status:        string(sage.Status),
 	}
 }
 

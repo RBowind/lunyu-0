@@ -131,9 +131,23 @@
     color: var(--color-ink);
   }
 
-  /* 点名浮层：设计源有入口（输入位旁的 @ 按钮），浮层内沿用智者墙的三列排布。 */
+  /* 点名浮层：设计源有入口（输入位旁的 @ 按钮）；8 位在 390 宽下排成两行。 */
   .ly-mention__wall {
+    grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
     margin-top: var(--space-4);
+  }
+
+  /* 阵容条在 390 宽下把来源说明放到第二行；8 个头像与计数不挤出右边界。 */
+  .ly-roster {
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+  }
+
+  .ly-roster__source {
+    flex-basis: 100%;
+    font-size: var(--text-micro);
+    line-height: var(--leading-micro);
+    color: var(--color-ink-muted);
   }
 
   /* 往顶部翻页的入口与进度：键盘、读屏与触屏都能用同一枚按钮。 */
@@ -208,6 +222,106 @@
      留 8px 滚动余量，焦点环整圈可见。 */
   .ly-sage {
     scroll-margin-block: var(--space-2);
+  }
+
+  /* 首页九组：组头一行，移动端简介截断，桌面补上英文名。 */
+  .ly-sea-group + .ly-sea-group,
+  .ly-sea-divider + .ly-sea-group {
+    margin-top: var(--space-8);
+  }
+
+  .ly-sea-group__head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    margin-bottom: var(--space-4);
+    white-space: nowrap;
+  }
+
+  .ly-sea-group__badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--color-accent-2-soft);
+    color: var(--color-accent-2);
+    font-size: var(--text-micro);
+    font-weight: var(--weight-semibold);
+  }
+
+  .ly-sea-group__title {
+    flex: none;
+    margin: 0;
+    font-size: var(--text-body-1);
+    line-height: var(--leading-body-1);
+    font-weight: var(--weight-semibold);
+    color: var(--color-ink);
+  }
+
+  .ly-sea-group__label-en {
+    display: none;
+    flex: none;
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--color-ink-muted);
+  }
+
+  .ly-sea-group__description {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: var(--color-ink-muted);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    text-overflow: ellipsis;
+  }
+
+  .ly-sea-group__count {
+    flex: none;
+    color: var(--color-ink-muted);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+  }
+
+  .ly-sea-group__empty {
+    margin: 0;
+    padding: var(--space-5) var(--space-4);
+    border: var(--border-hairline) dashed var(--color-line);
+    border-radius: var(--radius-control);
+    color: var(--color-ink-muted);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    text-align: center;
+  }
+
+  .ly-sea-divider {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: var(--space-10);
+    color: var(--color-ink-muted);
+    font-size: var(--text-caption);
+    letter-spacing: 0.08em;
+  }
+
+  .ly-sea-divider::before,
+  .ly-sea-divider::after {
+    content: '';
+    flex: 1;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--gradient-brand);
+  }
+
+  @media (min-width: 768px) {
+    .ly-sea-group__label-en {
+      display: inline;
+    }
   }
 
   /* 选中的头像标记原来只换颜色；加勾选符号，让状态不只靠颜色。 */

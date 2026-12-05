@@ -9,14 +9,21 @@ GOSEC ?= $(GO) run github.com/securego/gosec/v2/cmd/gosec@v2.30.0
 GREMLINS ?= $(GO) run github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0
 TEST_DATABASE_URL ?= postgres://born@127.0.0.1:5432/lunyu_test?sslmode=disable
 LUNYU_E2E_DATABASE_URL ?= postgres://born@127.0.0.1:5432/lunyu_e2e?sslmode=disable
+LUNYU_DEV_DATABASE_URL ?= postgres://born@127.0.0.1:5432/lunyu_dev?sslmode=disable
 
 export TEST_DATABASE_URL
 export LUNYU_E2E_DATABASE_URL
 export GREMLINS
 
-.PHONY: ci gate web web-security api api-lint api-security api-integration api-mutation e2e-smoke db-up test coverage lint build
+.PHONY: ci dev gate web web-security api api-lint api-security api-integration api-mutation e2e-smoke db-up test coverage lint build
 
 ci: gate web web-security api api-lint api-security api-integration api-mutation e2e-smoke
+
+# 本机演示：起库、起服务端（假模型）、起客户端，一条命令。
+dev: db-up
+	@cd services/api && LUNYU_HTTP_ADDR=127.0.0.1:18080 LUNYU_DATABASE_URL='$(LUNYU_DEV_DATABASE_URL)' LUNYU_AUTO_MIGRATE=true $(GO) run ./cmd/lunyu-api &
+	@echo "服务端在 http://127.0.0.1:18080，客户端在 http://127.0.0.1:5173"
+	@$(PNPM) dev
 
 gate:
 	node tools/gate.mjs

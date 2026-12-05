@@ -991,7 +991,8 @@ var _ = Describe("会话接口", func() {
 	seedPausedGroup := func() {
 		store.conversations["conv-1"] = conversation.Conversation{
 			ID: "conv-1", Kind: conversation.KindGroup,
-			OwnerType: conversation.OwnerAccount, OwnerKey: "demo", Seats: []int{3, 5, 7},
+			OwnerType: conversation.OwnerAccount, OwnerKey: "demo",
+			Seats: []int{3, 4, 1, 6, 15, 2, 5, 55},
 		}
 		at := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 		store.rounds["round-1"] = conversation.Round{
@@ -1009,8 +1010,8 @@ var _ = Describe("会话接口", func() {
 			}
 		}
 		seed("reply-1", 2, 3, 1, "仁者爱人。", conversation.MessageDone, &at)
-		seed("reply-2", 3, 5, 2, "道可", conversation.MessageCut, &at)
-		seed("reply-3", 4, 7, 3, "", conversation.MessageThinking, nil)
+		seed("reply-2", 3, 4, 2, "道可", conversation.MessageCut, &at)
+		seed("reply-3", 4, 1, 3, "", conversation.MessageThinking, nil)
 	}
 
 	It("群聊重试续写同一条并按座位顺序跑完余下座位", func() {
@@ -1042,7 +1043,7 @@ var _ = Describe("会话接口", func() {
 		Expect(starts).To(HaveLen(2))
 		Expect(starts[0]["messageId"]).To(Equal("reply-2"))
 		Expect(starts[0]["seat"]).To(BeNumerically("==", 2))
-		Expect(starts[0]["sageId"]).To(BeNumerically("==", 5))
+		Expect(starts[0]["sageId"]).To(BeNumerically("==", 4))
 		Expect(starts[1]["messageId"]).To(Equal("reply-3"))
 		Expect(starts[1]["seat"]).To(BeNumerically("==", 3))
 		Expect(dones).To(HaveLen(2))
@@ -1194,7 +1195,7 @@ var _ = Describe("游客次数接口", func() {
 		Expect(quota.calls[0].ip).To(Equal(netip.MustParseAddr("198.51.100.7")))
 	})
 
-	It("游客次数用尽返回 403 GUEST_EXHAUSTED 且不建轮", func() {
+	It("游客次数用尽返回 429 GUEST_EXHAUSTED 且不建轮", func() {
 		quota.err = app.ErrGuestExhausted
 
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-guest/rounds",
@@ -1203,7 +1204,7 @@ var _ = Describe("游客次数接口", func() {
 		Expect(err).NotTo(HaveOccurred())
 		defer func() { _ = response.Body.Close() }()
 
-		Expect(response.StatusCode).To(Equal(http.StatusForbidden))
+		Expect(response.StatusCode).To(Equal(http.StatusTooManyRequests))
 		var body struct {
 			Code string `json:"code"`
 		}
@@ -1260,11 +1261,22 @@ var _ = Describe("群聊接口", func() {
 	accountHeaders := map[string]string{"Authorization": "Bearer dev:demo"}
 
 	online := []app.SageProfile{
-		{ID: 3, Name: "孔子", Title: "思想家", Thoughts: []string{"仁"}, Persona: "你是孔子。"},
-		{ID: 4, Name: "老子", Title: "道家始祖", Thoughts: []string{"道"}, Persona: "你是老子。"},
-		{ID: 1, Name: "苏格拉底", Title: "古希腊哲学家", Thoughts: []string{"认识你自己"}, Persona: "你是苏格拉底。"},
-		{ID: 6, Name: "庄子", Title: "道家代表", Thoughts: []string{"逍遥"}, Persona: "你是庄子。"},
-		{ID: 15, Name: "王阳明", Title: "心学集大成者", Thoughts: []string{"知行合一"}, Persona: "你是王阳明。"},
+		{ID: 3, Name: "孔子", Title: "思想家", Thoughts: []string{"仁"}, Persona: "你是孔子。",
+			SeaGroup: "origin", CharacterType: conversation.CharacterTypeOriginal, SortOrder: 10},
+		{ID: 4, Name: "老子", Title: "道家始祖", Thoughts: []string{"道"}, Persona: "你是老子。",
+			SeaGroup: "creation", CharacterType: conversation.CharacterTypeOriginal, SortOrder: 20},
+		{ID: 1, Name: "苏格拉底", Title: "古希腊哲学家", Thoughts: []string{"认识你自己"}, Persona: "你是苏格拉底。",
+			SeaGroup: "mind", CharacterType: conversation.CharacterTypeOriginal, SortOrder: 30},
+		{ID: 6, Name: "庄子", Title: "道家代表", Thoughts: []string{"逍遥"}, Persona: "你是庄子。",
+			SeaGroup: "nurture", CharacterType: conversation.CharacterTypeOriginal, SortOrder: 40},
+		{ID: 15, Name: "王阳明", Title: "心学集大成者", Thoughts: []string{"知行合一"}, Persona: "你是王阳明。",
+			SeaGroup: "phenomena", CharacterType: conversation.CharacterTypeOriginal, SortOrder: 50},
+		{ID: 2, Name: "亚里士多德", Title: "古希腊哲学家", Thoughts: []string{"求知"}, Persona: "你是亚里士多德。",
+			SeaGroup: "order", CharacterType: conversation.CharacterTypeOriginal, SortOrder: 60},
+		{ID: 5, Name: "柏拉图", Title: "理念论者", Thoughts: []string{"理念"}, Persona: "你是柏拉图。",
+			SeaGroup: "inspiration", CharacterType: conversation.CharacterTypeOriginal, SortOrder: 70},
+		{ID: 55, Name: "尼采", Title: "哲学家", Thoughts: []string{"超人"}, Persona: "你是尼采。",
+			SeaGroup: "future", CharacterType: conversation.CharacterTypeOriginal, SortOrder: 80},
 	}
 
 	newGroupAPI := func(matcher app.SeatMatcher) *httptest.Server {
@@ -1333,8 +1345,7 @@ var _ = Describe("群聊接口", func() {
 
 		rawSeats, ok := events[1].Data["seats"].([]any)
 		Expect(ok).To(BeTrue())
-		Expect(len(rawSeats)).To(BeNumerically(">=", 3))
-		Expect(len(rawSeats)).To(BeNumerically("<=", 7))
+		Expect(len(rawSeats)).To(Equal(conversation.CouncilSeats))
 
 		for index, raw := range rawSeats {
 			seat := raw.(map[string]any)
@@ -1453,7 +1464,15 @@ var _ = Describe("群聊接口", func() {
 
 	It("匹配不到时返回 422 MATCH_EMPTY，且该轮不落库", func() {
 		api.Close()
-		api = newGroupAPI(fake.New(fake.Config{FirstTokenDelay: time.Millisecond, MatchEmpty: true}))
+		byID := map[int]app.SageProfile{}
+		short := online[:7]
+		for _, profile := range short {
+			byID[profile.ID] = profile
+		}
+		api = newConversationAPI(store, staticSages{online: short, byID: byID},
+			staticProfiles{completed: true},
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}),
+			fake.New(fake.Config{FirstTokenDelay: time.Millisecond}))
 
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-group/rounds",
 			`{"requestId":"req-empty","input":"一个人怎样才算真的把一件事想清楚了？"}`, accountHeaders)
@@ -1476,7 +1495,7 @@ var _ = Describe("群聊接口", func() {
 	})
 
 	It("追问沿用当轮阵容：不发阵容，全部座位重新应答，按条扣费", func() {
-		seedSettledRound([]int{3, 4, 1}, "一个人怎样才算真的把一件事想清楚了？")
+		seedSettledRound([]int{3, 4, 1, 6, 15, 2, 5, 55}, "一个人怎样才算真的把一件事想清楚了？")
 
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-group/rounds",
 			`{"requestId":"req-followup","input":"那要怎么做到？","trigger":"followup"}`, accountHeaders)
@@ -1496,15 +1515,16 @@ var _ = Describe("群聊接口", func() {
 				started = append(started, event.Data)
 			}
 		}
-		Expect(started).To(HaveLen(3))
+		Expect(started).To(HaveLen(conversation.CouncilSeats))
 		Expect(started[0]["sageId"]).To(BeNumerically("==", 3))
 		Expect(started[1]["sageId"]).To(BeNumerically("==", 4))
 		Expect(started[2]["sageId"]).To(BeNumerically("==", 1))
+		Expect(started[3]["sageId"]).To(BeNumerically("==", 6))
 
 		last := events[len(events)-1]
 		Expect(last.Name).To(Equal("round_settled"))
-		Expect(last.Data["chargedCount"]).To(BeNumerically("==", 3))
-		Expect(last.Data["balanceFish"]).To(BeNumerically("==", 10_000-40*3))
+		Expect(last.Data["chargedCount"]).To(BeNumerically("==", conversation.CouncilSeats))
+		Expect(last.Data["balanceFish"]).To(BeNumerically("==", 10_000-40*conversation.CouncilSeats))
 
 		store.mu.Lock()
 		stored := store.conversations["conv-group"]
@@ -1513,12 +1533,12 @@ var _ = Describe("群聊接口", func() {
 			storedRound = item
 		}
 		store.mu.Unlock()
-		Expect(stored.Seats).To(Equal([]int{3, 4, 1}))
+		Expect(stored.Seats).To(Equal([]int{3, 4, 1, 6, 15, 2, 5, 55}))
 		Expect(storedRound.Trigger).To(Equal(conversation.TriggerFollowup))
 	})
 
 	It("点名只由被点的一位应答一次，阵容不变也不新增座位", func() {
-		seedSettledRound([]int{3, 4, 1}, "一个人怎样才算真的把一件事想清楚了？")
+		seedSettledRound([]int{3, 4, 1, 6, 15, 2, 5, 55}, "一个人怎样才算真的把一件事想清楚了？")
 
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-group/rounds",
 			`{"requestId":"req-mention","input":"老子，你怎么看？","trigger":"mention","mentionSageId":4}`,
@@ -1553,17 +1573,17 @@ var _ = Describe("群聊接口", func() {
 			storedRound = item
 		}
 		store.mu.Unlock()
-		Expect(stored.Seats).To(Equal([]int{3, 4, 1}))
+		Expect(stored.Seats).To(Equal([]int{3, 4, 1, 6, 15, 2, 5, 55}))
 		Expect(storedRound.Trigger).To(Equal(conversation.TriggerMention))
 		Expect(storedRound.MentionSageID).NotTo(BeNil())
 		Expect(*storedRound.MentionSageID).To(Equal(4))
 	})
 
 	It("被点的不在当轮阵容里时返回 400 INVALID_INPUT，且该轮不落库不扣费", func() {
-		seedSettledRound([]int{3, 4, 1}, "一个人怎样才算真的把一件事想清楚了？")
+		seedSettledRound([]int{3, 4, 1, 6, 15, 2, 5, 55}, "一个人怎样才算真的把一件事想清楚了？")
 
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-group/rounds",
-			`{"requestId":"req-mention","input":"庄子，你怎么看？","trigger":"mention","mentionSageId":6}`,
+			`{"requestId":"req-mention","input":"这位怎么看？","trigger":"mention","mentionSageId":39}`,
 			accountHeaders)
 		Expect(err).NotTo(HaveOccurred())
 		defer func() { _ = response.Body.Close() }()
@@ -1583,7 +1603,7 @@ var _ = Describe("群聊接口", func() {
 	})
 
 	It("点名不带被点者时返回 400 INVALID_INPUT", func() {
-		seedSettledRound([]int{3, 4, 1}, "一个人怎样才算真的把一件事想清楚了？")
+		seedSettledRound([]int{3, 4, 1, 6, 15, 2, 5, 55}, "一个人怎样才算真的把一件事想清楚了？")
 
 		response, err := postJSON(api.URL+"/api/v1/conversations/conv-group/rounds",
 			`{"requestId":"req-mention","input":"你怎么看？","trigger":"mention"}`, accountHeaders)

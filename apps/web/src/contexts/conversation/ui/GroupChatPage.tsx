@@ -31,6 +31,8 @@ const EMPTY_HINT = '先写一句再发送';
 const MATCH_EMPTY_MESSAGE = '这一批没有可论见的智者';
 const MATCHING_TEXT = '正在按话题匹配阵容';
 const ROSTER_LIVE = '正在论见';
+const ROSTER_SOURCE = '九个海域中，八海各一位';
+const GROUP_SEATS = 8;
 const MENTION_TITLE = '点名一位智者';
 const MENTION_TEXT = '只有被点到的一位接过这一问，阵容不变。';
 const MAX_INPUT = 1000;
@@ -70,11 +72,12 @@ function MatchingRoster() {
   return (
     <div className="ly-roster">
       <span className="ly-roster__placeholder" aria-hidden="true">
-        {[0, 1, 2, 3, 4].map((index) => (
+        {Array.from({ length: GROUP_SEATS }, (_, index) => (
           <span key={index} />
         ))}
       </span>
       <span className="ly-roster__text">{MATCHING_TEXT}</span>
+      <span className="ly-roster__source">{ROSTER_SOURCE}</span>
     </div>
   );
 }
@@ -102,6 +105,7 @@ function Roster({ seats, live }: { seats: readonly SeatAssignment[]; live: boole
         阵容 <b>{seats.length}</b> 位
       </span>
       {live ? <span className="ly-roster__state">{ROSTER_LIVE}</span> : null}
+      <span className="ly-roster__source">{ROSTER_SOURCE}</span>
     </div>
   );
 }

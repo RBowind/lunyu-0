@@ -18,11 +18,23 @@
 
 ## GF-9a0e5b74 智者档案形状
 
-编制内 43 位，每条为 `id`（整数，不连续）、`name`、`title`、`birth`、`death`（含「公元前」「约」「在世」的展示串）、`thoughts`（5 个）、`portrait`（`assets/portraits/sage-<id>.webp`）、`welcome`、`questions`（3 条）、`answer`。依据：Open Design 项目 `lunyu-0-9d45` 的 `data.js` 中 `SAGES` 与 `shortLife`。
+54 位智者，每条为 `id`（整数，不连续）、`name`、`title`、`seaGroup`、`characterType`、`thoughts`、`portrait`（`assets/portraits/sage-<id>.webp`）、`welcome`、`questions`（3 条）、`personaPrompt`、`birth`、`death`、`sortOrder`。目录接口下发 `id`、`name`、`title`、`seaGroup`、`characterType`、`lifeLabel`、`portraitUrl`、`welcome`、`questions` 与 `status`。依据：`packages/contracts/sages.json`、`packages/contracts/README.md`、`services/api/internal/adapter/http/sages.go`、`services/api/internal/domain/catalog/sage.go`。
+
+## GF-4c8a1d20 九组与 54 位
+
+九组共 54 位：濠梁圣哲 6 位，原初、造物、心灵、育生、万象、秩序、灵感、未来八个原创海各 6 位；每组 `seats` 为 6。依据：`packages/contracts/sea-groups.json`、`packages/contracts/sages.json`、`docs/prd.md` 附录 A。
+
+## GF-6d2f9b41 群聊固定八席
+
+群聊固定 8 席，八个原创海各一位，濠梁圣哲不入选，同海不占双席；同一片海有多位候选时按候选排序取第一位，某海没有候选排序时取该海 `sort_order` 最前的一位；不足 8 席返回 `MATCH_EMPTY`。依据：`services/api/internal/domain/conversation/council.go`、`services/api/internal/domain/conversation/conversation.go`、`docs/tech-design.md`。
+
+## GF-3e5c7a82 游客第 4 次 429
+
+游客前三次开轮成功；设备或出口任一侧已用满 3 次时，第 4 次返回 `429`，body 为 `{"code":"GUEST_EXHAUSTED","message":"免费体验用完了"}`，不建轮。客户端同时接受 `429` 与旧服务端的 `403`。依据：`specs/chat-stream/spec.md`、`services/api/internal/adapter/http/conversations.go`、`apps/web/src/contexts/conversation/adapters/http/conversationHttp.ts`。
 
 ## GF-2d6c8f31 游客次数按轮计
 
-每发起一轮消耗 1 次，与阵容人数无关：发送与开桌各扣 1 次（`app.js` 中 `sendSingle`、`startGroup`、`sendGroup` 均为 `S.guestLeft -= 1`）。依据：Open Design 项目 `lunyu-0-9d45` 的 `app.js`。
+每发起一轮消耗 1 次，与阵容人数无关；私聊与群聊共用同一份次数。依据：`specs/chat-stream/spec.md`、`docs/prd.md` 附录 A、`services/api/internal/app/conversation/`。
 
 ## GF-7b3e0a95 私聊会话复用
 

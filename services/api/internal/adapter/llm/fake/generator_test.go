@@ -133,8 +133,8 @@ func TestMatchSeatsIsDeterministicPerTopic(t *testing.T) {
 			t.Fatalf("same topic gave different seats: %v vs %v", first, second)
 		}
 	}
-	if len(first) < 3 || len(first) > 7 {
-		t.Fatalf("chose %d seats, want between 3 and 7", len(first))
+	if len(first) != len(request.Candidates) {
+		t.Fatalf("ranked %d candidates, want all %d", len(first), len(request.Candidates))
 	}
 	seen := map[int]bool{}
 	for _, id := range first {
@@ -182,15 +182,15 @@ func TestMatchSeatsEmptySwitch(t *testing.T) {
 	}
 }
 
-func TestMatchSeatsFewerThanThreeCandidates(t *testing.T) {
+func TestMatchSeatsReturnsAllCandidates(t *testing.T) {
 	generator := fake.New(fake.Config{})
 
 	ids, err := generator.MatchSeats(context.Background(), app.MatchRequest{Topic: "随便", Candidates: candidates()[:2]})
 	if err != nil {
 		t.Fatalf("match: %v", err)
 	}
-	if len(ids) >= 3 {
-		t.Fatalf("chose %d seats from two candidates", len(ids))
+	if len(ids) != 2 {
+		t.Fatalf("ranked %d candidates from two", len(ids))
 	}
 }
 

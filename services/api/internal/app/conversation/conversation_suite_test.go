@@ -593,3 +593,46 @@ func guestConversation() conversation.Conversation {
 	item.OwnerKey = "device-1"
 	return item
 }
+
+func councilProfiles() []app.SageProfile {
+	return []app.SageProfile{
+		{ID: 3, Name: "孔子", Title: "思想家", Thoughts: []string{"仁"}, Persona: "你是孔子。",
+			SeaGroup: "origin", CharacterType: conversation.CharacterTypeOriginal, SortOrder: 10},
+		{ID: 4, Name: "老子", Title: "道家始祖", Thoughts: []string{"道"}, Persona: "你是老子。",
+			SeaGroup: "creation", CharacterType: conversation.CharacterTypeOriginal, SortOrder: 20},
+		{ID: 1, Name: "苏格拉底", Title: "古希腊哲学家", Thoughts: []string{"认识你自己"}, Persona: "你是苏格拉底。",
+			SeaGroup: "mind", CharacterType: conversation.CharacterTypeOriginal, SortOrder: 30},
+		{ID: 6, Name: "庄子", Title: "道家代表", Thoughts: []string{"逍遥"}, Persona: "你是庄子。",
+			SeaGroup: "nurture", CharacterType: conversation.CharacterTypeOriginal, SortOrder: 40},
+		{ID: 15, Name: "王阳明", Title: "心学集大成者", Thoughts: []string{"知行合一"}, Persona: "你是王阳明。",
+			SeaGroup: "phenomena", CharacterType: conversation.CharacterTypeOriginal, SortOrder: 50},
+		{ID: 2, Name: "亚里士多德", Title: "古希腊哲学家", Thoughts: []string{"求知"}, Persona: "你是亚里士多德。",
+			SeaGroup: "order", CharacterType: conversation.CharacterTypeOriginal, SortOrder: 60},
+		{ID: 5, Name: "柏拉图", Title: "理念论者", Thoughts: []string{"理念"}, Persona: "你是柏拉图。",
+			SeaGroup: "inspiration", CharacterType: conversation.CharacterTypeOriginal, SortOrder: 70},
+		{ID: 55, Name: "尼采", Title: "哲学家", Thoughts: []string{"超人"}, Persona: "你是尼采。",
+			SeaGroup: "future", CharacterType: conversation.CharacterTypeOriginal, SortOrder: 80},
+		{ID: 39, Name: "鲁迅", Title: "文学家", Thoughts: []string{"解剖"}, Persona: "你是鲁迅。",
+			SeaGroup: conversation.SeaGroupHuman, CharacterType: conversation.CharacterTypeHuman, SortOrder: 0},
+	}
+}
+
+func councilSeatIDs() []int {
+	return []int{3, 4, 1, 6, 15, 2, 5, 55}
+}
+
+func seatSageIDs(seats []app.SeatAssignment) []int {
+	ids := make([]int, 0, len(seats))
+	for _, seat := range seats {
+		ids = append(ids, seat.SageID)
+	}
+	return ids
+}
+
+func seatNumbers(seats []app.SeatAssignment) []int {
+	numbers := make([]int, 0, len(seats))
+	for _, seat := range seats {
+		numbers = append(numbers, seat.Seat)
+	}
+	return numbers
+}

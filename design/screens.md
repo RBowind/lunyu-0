@@ -68,7 +68,7 @@ node tools/export-design.mjs --source "<Open Design 项目目录>"
 |---|---|---|---|
 | S01 首页 | 交代主张，给一个输入位，把多智者同桌与一对一两条入口摆在同一屏 | 六态：主态 / 空态 / 加载态 / 错误态 / 鱼元不足 / 游客条 | `#app > .ly-appbar`、`#app > .scroll > .ly-page`（`.ly-home__hero`、`.ly-ask`、`.ly-table`、`.ly-section > .ly-wall`、`.ly-foot`） |
 | S02 私聊 | 一位智者，沿着上下文追问；流式、断流、额度不足都在对话流里解决 | 六态：主态 / 空态 / 加载态 / 断流 / 鱼元不足 / 游客条 | `#app > .ly-appbar`、`#app > .ly-guestbar`、`#app > .scroll > .ly-thread`/`.ly-cover`、`#app > .ly-composer`、`#dlg-modal > .modal-card` |
-| S03 群聊 | 问题摆上桌，阵容 3–7 位依次立论；提题、匹配、个体断流与轮中耗尽各有落点 | 六态：主态 / 提题页 / 匹配中 / 一位断流 / 鱼元不足 / 游客条 | `#app > .ly-appbar`、`#app > .ly-guestbar`、`#app > .ly-roster`、`#app > .scroll > .ly-thread`/`.ly-topic`、`#app > .ly-composer`、`#dlg-modal > .modal-card` |
+| S03 群聊 | 问题摆上桌，八海各一位、固定 8 席依次立论；提题、匹配、个体断流与轮中耗尽各有落点 | 六态：主态 / 提题页 / 匹配中 / 一位断流 / 鱼元不足 / 游客条 | `#app > .ly-appbar`、`#app > .ly-guestbar`、`#app > .ly-roster`、`#app > .scroll > .ly-thread`/`.ly-topic`、`#app > .ly-composer`、`#dlg-modal > .modal-card` |
 
 ### 3.1 首页 S01
 
@@ -76,7 +76,7 @@ node tools/export-design.mjs --source "<Open Design 项目目录>"
 
 | 画面 | 状态 | 触发 | 判据 | 源文件 | 基准图 | 源文件节点 |
 |---|---|---|---|---|---|---|
-| S01.1 | 主态 | 名单与额度都取到 | 主张两行、输入位、圆桌卡「阵容 5 位」、智者墙首屏 12 位、余额 10,000 | `screens/s01-1-home-default.html` | `baseline/s01-1-home-default.png` | `#app > .ly-appbar > .ly-balance`；`.ly-page > .ly-home__hero`；`.ly-page > .ly-ask`；`.ly-page > .ly-table`；`.ly-wall > .ly-sage` |
+| S01.1 | 主态 | 名单与额度都取到 | 主张两行、输入位、圆桌卡「阵容 8 位」、九组各 6 位共 54 位、八海分隔、余额 10,000 | `screens/s01-1-home-default.html` | `baseline/s01-1-home-default.png` | `#app > .ly-appbar > .ly-balance`；`.ly-page > .ly-home__hero`；`.ly-page > .ly-ask`；`.ly-page > .ly-table`；`.ly-groups`；`.ly-wall > .ly-sage` |
 | S01.2 | 空态 | 名单为空 | 只说「智者还没到位」并给「重新载入」，不渲染占位肖像 | `screens/s01-2-home-empty.html` | `baseline/s01-2-home-empty.png` | `.ly-page > .ly-section > .ly-notice` |
 | S01.3 | 加载态 | 冷启动 / 重新载入 | 骨架与「智者墙在加载」，全程不先闪空态 | `screens/s01-3-home-loading.html` | `baseline/s01-3-home-loading.png` | `.ly-section > .ly-section__label`；`.ly-wall > .ly-sage > .ly-skeleton` |
 | S01.4 | 错误态 | 取名单失败 | 上次名单保留并置灰，点它只提示；出口「重试」「先聊上次的」 | `screens/s01-4-home-error.html` | `baseline/s01-4-home-error.png` | `.ly-notice` + `.ly-wall.is-stale` |

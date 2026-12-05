@@ -38,7 +38,7 @@ async function signIn(page: Page) {
   await page.getByRole('button', { name: '登录' }).click();
   await expect(page.locator('.ly-balance')).toHaveText('10,000鱼元');
   await page.locator('.ly-sage').first().click();
-  await expect(page).toHaveURL(/\/sages\/60$/);
+  await expect(page).toHaveURL(/\/sages\/4$/);
   const dialog = page.getByRole('dialog', { name: '补全资料' });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('textbox', { name: '昵称' }).fill('阿鱼');

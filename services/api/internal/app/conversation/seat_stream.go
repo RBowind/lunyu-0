@@ -81,7 +81,7 @@ func (s *seatStream) run(
 	userInput string,
 	earlier []SeatSpeech,
 	roundContext *RoundContext,
-	announce bool,
+	group bool,
 	billing *billingState,
 	sink EventSink,
 ) error {
@@ -91,14 +91,14 @@ func (s *seatStream) run(
 	// 前面各席说完就把正文攒进来，后一席接着讲。
 	for index, item := range seats {
 		reply := replies[index]
-		if announce {
+		if group {
 			if err := sink.SeatStart(reply.ID, item.number, item.sage.ID); err != nil {
 				s.abort(ctx, replies[index:], round.ID, chargedOf(billing))
 				return nil
 			}
 		}
 		written, ok := s.streamSeat(
-			ctx, reply, replies[index+1:], item.sage, userInput, earlier, roundContext, billing, sink,
+			ctx, reply, replies[index+1:], item.sage, userInput, earlier, roundContext, group, billing, sink,
 		)
 		if !ok {
 			return nil
@@ -131,6 +131,7 @@ func (s *seatStream) streamSeat(
 	userInput string,
 	earlier []SeatSpeech,
 	roundContext *RoundContext,
+	group bool,
 	billing *billingState,
 	sink EventSink,
 ) (string, bool) {
@@ -146,7 +147,7 @@ func (s *seatStream) streamSeat(
 		upstreamCtx,
 		GenerateRequest{
 			Sage: sage, Input: userInput, Earlier: earlier, Context: roundContext,
-			Seat: seatNumberOf(reply),
+			Seat: seatNumberOf(reply), GroupRules: groupRules(group),
 		},
 	)
 	if err != nil {
@@ -230,6 +231,13 @@ func (s *seatStream) streamSeat(
 			}
 		}
 	}
+}
+
+func groupRules(group bool) string {
+	if !group {
+		return ""
+	}
+	return GroupCouncilRules
 }
 
 func (s *seatStream) finishSeat(

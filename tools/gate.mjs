@@ -56,15 +56,25 @@ const isTableRow = (s) => /^\s*\|/.test(s);
   hits.length ? fail("术语", hits) : pass("术语");
 }
 
-// 2 口径：智者总数只有 43。需求文档只写现值，历史冲突只许出现在决策记录里。
+// 2 口径：54 位智者分九组，每组 6 位；群聊固定 8 席。需求文档只写现值。
 {
   const hits = [];
-  {
-    const f = "docs/prd.md";
-    for (const { n, t } of lines(f)) {
-      if (/48 位|52 位/.test(t)) hits.push(f + ":" + n + " " + t.trim());
-    }
+  const sages = JSON.parse(read("packages/contracts/sages.json"));
+  const groups = JSON.parse(read("packages/contracts/sea-groups.json"));
+  const seaCount = groups.filter((g) => g.type === "original").length;
+  if (sages.length !== 54) hits.push(`packages/contracts/sages.json 应为 54 条，实为 ${sages.length}`);
+  if (seaCount !== 8) hits.push(`packages/contracts/sea-groups.json 八海应为 8 组，实为 ${seaCount}`);
+  for (const g of groups) {
+    if (g.seats !== 6) hits.push(`packages/contracts/sea-groups.json:${g.key} 应为 6 席，实为 ${g.seats}`);
   }
+
+  const prd = read("docs/prd.md");
+  if (!prd.includes(String(sages.length))) hits.push(`docs/prd.md 未写 ${sages.length}`);
+  if (!/固定 8/.test(prd)) hits.push("docs/prd.md 未写「固定 8」");
+  for (const { n, t } of lines("docs/prd.md")) {
+    if (/43 位|3–7 位|3-7 位|48 位|52 位/.test(t)) hits.push(`docs/prd.md:${n} ${t.trim()}`);
+  }
+
   const copyPages = [
     ...readdirSync("design/source/screens").filter((f) => f.endsWith(".html")).map((f) => join("design/source/screens", f)),
     "design/source/kit.html",
@@ -74,7 +84,6 @@ const isTableRow = (s) => /^\s*\|/.test(s);
       if (/48 位|52 位/.test(t)) hits.push(p + ":" + n + " " + t.trim().slice(0, 80));
     }
   }
-  if (!/43/.test(read("docs/prd.md"))) hits.push("docs/prd.md 未写 43");
   hits.length ? fail("口径数字", hits) : pass("口径数字");
 }
 
