@@ -1,0 +1,108 @@
+.ly-section__label {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-caption);
+  color: var(--color-ink-muted);
+}
+
+.ly-skeleton--name {
+  width: 56px;
+}
+
+.ly-sea-group + .ly-sea-group,
+.ly-sea-divider + .ly-sea-group {
+  margin-top: var(--space-8);
+}
+
+.ly-sea-group__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-bottom: var(--space-4);
+  white-space: nowrap;
+}
+
+.ly-sea-group__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--color-accent-2-soft);
+  color: var(--color-accent-2);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-semibold);
+}
+
+.ly-sea-group__title {
+  flex: none;
+  margin: 0;
+  font-size: var(--text-body-1);
+  line-height: var(--leading-body-1);
+  font-weight: var(--weight-semibold);
+  color: var(--color-ink);
+}
+
+.ly-sea-group__label-en {
+  display: none;
+  flex: none;
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+  color: var(--color-ink-muted);
+}
+
+.ly-sea-group__description {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-ink-muted);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+  text-overflow: ellipsis;
+}
+
+.ly-sea-group__count {
+  flex: none;
+  color: var(--color-ink-muted);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+}
+
+.ly-sea-group__empty {
+  margin: 0;
+  padding: var(--space-5) var(--space-4);
+  border: var(--border-hairline) dashed var(--color-line);
+  border-radius: var(--radius-control);
+  color: var(--color-ink-muted);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+  text-align: center;
+}
+
+.ly-sea-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-10);
+  color: var(--color-ink-muted);
+  font-size: var(--text-caption);
+  letter-spacing: 0.08em;
+}
+
+.ly-sea-divider::before,
+.ly-sea-divider::after {
+  content: '';
+  flex: 1;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--gradient-brand);
+}
+
+@media (min-width: 768px) {
+  .ly-sea-group__label-en {
+    display: inline;
+  }
+}

@@ -27,7 +27,10 @@ async function waitForAssets(page: Page) {
     await document.fonts.ready;
   });
   await page.waitForFunction(() => {
-    const images = Array.from(document.images);
+    const images = Array.from(document.images).filter((img) => {
+      const rect = img.getBoundingClientRect();
+      return rect.bottom >= 0 && rect.top <= window.innerHeight;
+    });
     return images.length > 0 && images.every((img) => img.complete && img.naturalWidth > 0);
   });
 }
@@ -135,9 +138,9 @@ test('加载态只出现骨架与在加载，不出现空态文案', async ({ pa
   await page.goto('/');
 
   await expect(page.getByText('智者墙在加载')).toBeVisible();
-  await expect(page.locator('.ly-skeleton--circle')).toHaveCount(9);
+  await expect(page.locator('.ly-skeleton--circle')).toHaveCount(54);
   await expect(page.getByText('智者还没到位')).toHaveCount(0);
-  await expect(page.locator('.ly-sage')).toHaveCount(9);
+  await expect(page.locator('.ly-sage')).toHaveCount(54);
 });
 
 test('空态不渲染占位肖像', async ({ page }) => {
@@ -157,7 +160,7 @@ test('错误态保留旧名单并置灰，点置灰项只提示', async ({ page 
   await page.goto('/');
 
   await expect(page.getByText('智者名单没取到')).toBeVisible();
-  await expect(page.locator('.ly-wall.is-stale .ly-sage')).toHaveCount(12);
+  await expect(page.locator('.ly-wall.is-stale .ly-sage')).toHaveCount(54);
 
   await page.locator('.ly-wall.is-stale .ly-sage').first().click();
 
@@ -165,41 +168,22 @@ test('错误态保留旧名单并置灰，点置灰项只提示', async ({ page 
   await expect(page).toHaveURL(/\/$/);
 });
 
-test('「全部 43 位」原位展开收起，滚动锚点与请求次数不动', async ({ page }) => {
-  const directoryRequests: string[] = [];
-  page.on('request', (request) => {
-    if (new URL(request.url()).pathname === '/api/v1/sages') {
-      directoryRequests.push(request.url());
-    }
-  });
-
+test('首页九组各 6 位共 54 位，组标题带人数，组间有论鱼八海分隔', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('.ly-sage')).toHaveCount(12);
+  await expect(page.getByText('共 54 位')).toBeVisible();
+  await expect(page.locator('.ly-sage')).toHaveCount(54);
+  await expect(page.locator('.ly-sea-group')).toHaveCount(9);
+  await expect(page.locator('.ly-sea-group__count')).toHaveCount(9);
+  await expect(page.locator('.ly-sea-group__count').first()).toHaveText('6 位');
+  await expect(page.getByText('论鱼八海')).toBeVisible();
 
-  const more = page.getByRole('button', { name: '全部 43 位' });
-  await expect(more).toBeVisible();
-  await more.scrollIntoViewIfNeeded();
-  const scrollTopBefore = await page.evaluate(
-    () => document.querySelector('.scroll')?.scrollTop ?? 0,
-  );
-  const buttonTopBefore = await more.evaluate((element) => element.getBoundingClientRect().top);
+  for (let index = 0; index < 9; index += 1) {
+    await expect(page.locator('.ly-sea-group').nth(index).locator('.ly-sage')).toHaveCount(6);
+    await expect(page.locator('.ly-sea-group__count').nth(index)).toHaveText('6 位');
+  }
 
-  await more.click();
-  await expect(page.locator('.ly-sage')).toHaveCount(43);
-  await expect(page.getByRole('button', { name: '收起' })).toHaveAttribute('aria-expanded', 'true');
-
-  const scrollTopAfter = await page.evaluate(
-    () => document.querySelector('.scroll')?.scrollTop ?? 0,
-  );
-  const buttonTopAfter = await page
-    .getByRole('button', { name: '收起' })
-    .evaluate((element) => element.getBoundingClientRect().top);
-  expect(scrollTopAfter).toBe(scrollTopBefore);
-  expect(buttonTopAfter).toBe(buttonTopBefore);
-
-  await page.getByRole('button', { name: '收起' }).click();
-  await expect(page.locator('.ly-sage')).toHaveCount(12);
-  expect(directoryRequests).toHaveLength(1);
+  await expect(page.getByRole('button', { name: /全部 .* 位/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '收起' })).toHaveCount(0);
 });
 
 test('游客态余额为「—」，提醒条写明剩余次数', async ({ page }) => {

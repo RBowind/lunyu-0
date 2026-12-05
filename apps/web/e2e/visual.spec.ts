@@ -26,15 +26,27 @@ async function signIn(page: Page) {
 async function waitForHomeAndPortraits(page: Page) {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  await expect(page.locator('.ly-sage')).toHaveCount(12);
+  await expect(page.locator('.ly-sage')).toHaveCount(54);
+  await expect(page.locator('.ly-sea-group')).toHaveCount(9);
   await signIn(page);
   await page.evaluate(async () => {
     await document.fonts.ready;
   });
+  await page.evaluate(async () => {
+    const scroll = document.querySelector('.scroll');
+    if (scroll === null) return;
+    for (let top = 0; top <= scroll.scrollHeight; top += 400) {
+      scroll.scrollTop = top;
+      await new Promise((resolve) => {
+        window.requestAnimationFrame(resolve);
+      });
+    }
+    scroll.scrollTop = 0;
+  });
   await page.waitForFunction(() => {
     const portraits = Array.from(document.querySelectorAll<HTMLImageElement>('.ly-wall img'));
     return (
-      portraits.length === 12 && portraits.every((img) => img.complete && img.naturalWidth > 0)
+      portraits.length === 54 && portraits.every((img) => img.complete && img.naturalWidth > 0)
     );
   });
 }
