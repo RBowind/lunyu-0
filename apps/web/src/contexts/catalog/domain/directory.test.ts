@@ -12,6 +12,8 @@ function makeSage(id: number, name: string): Sage {
     welcome: '你好',
     questions: ['一', '二', '三'],
     status: 'online',
+    seaGroup: 'human_sages',
+    characterType: 'human',
   };
 }
 

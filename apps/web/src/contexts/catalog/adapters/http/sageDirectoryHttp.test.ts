@@ -14,6 +14,8 @@ const items = [
     welcome: '仁者爱人。',
     questions: ['一', '二', '三'],
     status: 'online',
+    seaGroup: 'human_sages',
+    characterType: 'human',
   },
 ];
 
@@ -40,8 +42,33 @@ describe('智者目录 HTTP 适配器', () => {
         welcome: '仁者爱人。',
         questions: ['一', '二', '三'],
         status: 'online',
+        seaGroup: 'human_sages',
+        characterType: 'human',
       },
     ]);
+  });
+
+  it('缺少九组字段时回退到濠梁圣哲与人类智者', async () => {
+    const legacyItem = {
+      id: 3,
+      name: '孔子',
+      title: '思想家 · 教育家',
+      lifeLabel: '前551 — 前479',
+      portraitUrl: 'assets/portraits/sage-3.webp',
+      welcome: '仁者爱人。',
+      questions: ['一', '二', '三'],
+      status: 'online',
+    };
+    server.use(
+      http.get('*/api/v1/sages', () => HttpResponse.json({ total: 1, items: [legacyItem] })),
+    );
+
+    const directory = await createDirectory().loadDirectory(new AbortController().signal);
+
+    expect(directory.sages[0]).toMatchObject({
+      seaGroup: 'human_sages',
+      characterType: 'human',
+    });
   });
 
   it('缺少契约字段时判为响应不符合契约', async () => {

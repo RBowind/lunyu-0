@@ -1,7 +1,17 @@
-// 首页圆桌卡的示例阵容。群聊阵容由服务端一次定下，接入议题 10 后改为服务端下发并删除本文件。
-export const ROUNDTABLE_SEAT_IDS = [3, 4, 1, 6, 15] as const;
+import type { Sage } from '../domain/sage';
+import { SEA_GROUPS } from '../domain/seaGroups';
 
-// 设计源在空、加载、错误三态固定展示这五席示例肖像；目录还没到时按同一组文件兜底。
-export const ROUNDTABLE_DEMO_PORTRAIT_URLS = ROUNDTABLE_SEAT_IDS.map(
-  (id) => `assets/portraits/sage-${String(id)}.webp`,
-);
+export const ROUNDTABLE_SEATS = SEA_GROUPS.filter((group) => group.type === 'original');
+
+export const ROUNDTABLE_SEAT_COUNT = ROUNDTABLE_SEATS.length;
+
+export function pickRoundTableSeats(sages: readonly Sage[]): readonly Sage[] {
+  const picked: Sage[] = [];
+  for (const group of ROUNDTABLE_SEATS) {
+    const seat = sages.find(
+      (sage) => sage.seaGroup === group.key && sage.characterType === group.type,
+    );
+    if (seat !== undefined) picked.push(seat);
+  }
+  return picked;
+}

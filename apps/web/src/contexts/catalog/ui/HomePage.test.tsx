@@ -35,7 +35,7 @@ beforeEach(() => {
 });
 
 describe('首页主态', () => {
-  it('用目录结果渲染主张、首屏 12 位、圆桌阵容与余额', async () => {
+  it('用目录结果渲染主张、九组 54 位、圆桌阵容与余额', async () => {
     useDirectory(() => HttpResponse.json(payload));
 
     renderApp();
@@ -46,11 +46,36 @@ describe('首页主态', () => {
     const firstSage = await screen.findByRole('link', { name: /悉达多-乔达摩/ });
     expect(screen.getByText('10,000')).toBeVisible();
     expect(screen.getByText('鱼元')).toBeVisible();
-    expect(screen.getByText('阵容 5 位')).toBeVisible();
-    expect(screen.getByRole('button', { name: '全部 43 位' })).toBeVisible();
-    expect(firstSage).toHaveTextContent('觉者 · 思想家');
+    expect(screen.getByText('阵容 8 位')).toBeVisible();
+    expect(screen.getByText('八海各一位')).toBeVisible();
+    expect(firstSage).toHaveTextContent('佛教创始人');
     expect(firstSage).toHaveTextContent('前480 — 前400');
-    expect(screen.getAllByRole('link')).toHaveLength(12);
+    expect(screen.getAllByRole('link')).toHaveLength(54);
+
+    const groupTitles = screen
+      .getAllByRole('heading', { level: 3 })
+      .slice(1)
+      .map((element) => element.textContent);
+    expect(groupTitles).toEqual([
+      '濠梁圣哲',
+      '原初之海',
+      '造物之海',
+      '心灵之海',
+      '育生之海',
+      '万象之海',
+      '秩序之海',
+      '灵感之海',
+      '未来之海',
+    ]);
+    expect(screen.getByText('论鱼八海')).toBeVisible();
+    expect(screen.getByText('零')).toBeVisible();
+    expect(screen.getByText('八')).toBeVisible();
+
+    const firstGroup = screen.getByRole('region', { name: '濠梁圣哲' });
+    const lastGroup = screen.getByRole('region', { name: '未来之海' });
+    expect(within(firstGroup).getAllByRole('link')).toHaveLength(6);
+    expect(within(lastGroup).getAllByRole('link')).toHaveLength(6);
+    expect(screen.queryByRole('button', { name: /全部 .* 位/ })).not.toBeInTheDocument();
   });
 
   it('进私聊再回首页，目录请求只有一次', async () => {
@@ -80,7 +105,7 @@ describe('首页主态', () => {
     expect(requests).toBe(1);
 
     await user.click(firstSage);
-    expect(await screen.findByText('觉者 · 思想家')).toBeVisible();
+    expect(await screen.findByText('佛教创始人')).toBeVisible();
 
     await user.click(await screen.findByRole('link', { name: '返回' }));
     expect(await screen.findByRole('link', { name: /悉达多-乔达摩/ })).toBeVisible();
@@ -123,12 +148,13 @@ describe('首页主态', () => {
 });
 
 describe('首页加载态', () => {
-  it('只显示骨架与「智者墙在加载」，不出现空态文案', async () => {
+  it('按九组显示骨架与「智者墙在加载」，不出现空态文案', async () => {
     useDirectory(() => new Promise<Response>(() => undefined));
 
     renderApp();
 
     expect(await screen.findByText('智者墙在加载')).toBeVisible();
+    expect(screen.getAllByRole('region')).toHaveLength(9);
     expect(screen.queryByText('智者还没到位')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /悉达多-乔达摩/ })).not.toBeInTheDocument();
@@ -173,6 +199,18 @@ describe('首页空态', () => {
     await user.click(screen.getByRole('button', { name: '先写一句你想聊的话题' }));
 
     expect(await screen.findByRole('heading', { name: '开一场圆桌' })).toBeVisible();
+  });
+
+  it('某一海没有智者时保留组标题并显示虚线占位', async () => {
+    useDirectory(() => HttpResponse.json(createDirectoryPayload(6)));
+
+    renderApp();
+
+    await screen.findByRole('link', { name: /老子/ });
+    expect(screen.getByRole('heading', { level: 3, name: '濠梁圣哲' })).toBeVisible();
+    expect(screen.getAllByText('这一海还没有智者')).toHaveLength(8);
+    expect(screen.getByText('论鱼八海')).toBeVisible();
+    expect(screen.getAllByRole('link')).toHaveLength(6);
   });
 });
 
@@ -359,7 +397,7 @@ describe('首页游客态', () => {
     await screen.findByRole('link', { name: /悉达多-乔达摩/ });
     expect(screen.getByText('还可免费体验 3 次')).toBeVisible();
     expect(screen.getByRole('button', { name: '登录' })).toBeVisible();
-    expect(screen.getByText('—')).toBeVisible();
+    expect(screen.getByText('—', { selector: '.ly-balance > span' })).toBeVisible();
     expect(screen.getByText('鱼元')).toBeVisible();
     expect(screen.queryByText('鱼元用完了，补额后可以继续')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '组一场' })).toBeVisible();
@@ -400,14 +438,14 @@ describe('首页登录', () => {
     renderApp({ mePort: createPendingMePort() });
 
     await screen.findByRole('link', { name: /悉达多-乔达摩/ });
-    expect(screen.getByText('—')).toBeVisible();
+    expect(screen.getByText('—', { selector: '.ly-balance > span' })).toBeVisible();
     expect(screen.queryByText(/还可免费体验/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '登录' })).not.toBeInTheDocument();
   });
 });
 
-describe('「全部 43 位」展开', () => {
-  it('原位展开与收起，滚动位置不动，目录请求仍只有一次', async () => {
+describe('首页九组全展示', () => {
+  it('不再截断首屏，也没有展开入口，目录请求仍只有一次', async () => {
     let requests = 0;
     server.use(
       http.get('*/api/v1/sages', () => {
@@ -420,23 +458,17 @@ describe('「全部 43 位」展开', () => {
     renderApp();
 
     await screen.findByRole('link', { name: /悉达多-乔达摩/ });
-    expect(screen.getAllByRole('link')).toHaveLength(12);
+    expect(screen.getAllByRole('link')).toHaveLength(54);
+    expect(screen.queryByRole('button', { name: '收起' })).not.toBeInTheDocument();
+    expect(requests).toBe(1);
 
     const scroll = screen.getByRole('main');
     scroll.scrollTop = 420;
+    await user.click(screen.getByRole('link', { name: /悉达多-乔达摩/ }));
+    await user.click(await screen.findByRole('link', { name: '返回' }));
 
-    await user.click(screen.getByRole('button', { name: '全部 43 位' }));
-
-    expect(screen.getAllByRole('link')).toHaveLength(43);
-    const collapse = screen.getByRole('button', { name: '收起' });
-    expect(collapse).toHaveAttribute('aria-expanded', 'true');
-    expect(scroll.scrollTop).toBe(420);
-    expect(requests).toBe(1);
-
-    await user.click(collapse);
-
-    expect(screen.getAllByRole('link')).toHaveLength(12);
-    expect(scroll.scrollTop).toBe(420);
+    expect(await screen.findByRole('link', { name: /悉达多-乔达摩/ })).toBeVisible();
+    expect(screen.getAllByRole('link')).toHaveLength(54);
     expect(requests).toBe(1);
   });
 });
