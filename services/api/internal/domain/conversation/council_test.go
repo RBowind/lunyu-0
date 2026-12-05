@@ -64,4 +64,40 @@ var _ = Describe("八海编制", func() {
 		Expect(errors.Is(err, conversation.ErrMatchEmpty)).To(BeTrue())
 		Expect(selected).To(BeNil())
 	})
+
+	It("补位按 sort_order 取先的，不按编号取小的", func() {
+		candidates := councilCandidates()
+		// 原初之海两位：编号小的排在后面，sort_order 小的排在前面。
+		candidates = append(candidates,
+			conversation.SageProfile{
+				ID: 900, SeaGroup: "origin", CharacterType: conversation.CharacterTypeOriginal,
+				SortOrder: 5,
+			},
+			conversation.SageProfile{
+				ID: 100, SeaGroup: "origin", CharacterType: conversation.CharacterTypeOriginal,
+				SortOrder: 50,
+			},
+		)
+
+		selected, err := conversation.SelectCouncil(candidates, nil)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(selected).To(HaveLen(conversation.CouncilSeats))
+		Expect(selected[0]).To(Equal(900))
+		Expect(selected).NotTo(ContainElement(100))
+	})
+
+	It("不属于八海的原创候选不占席位", func() {
+		candidates := councilCandidates()
+		candidates = append(candidates, conversation.SageProfile{
+			ID: 1, SeaGroup: "unknown_sea", CharacterType: conversation.CharacterTypeOriginal,
+			SortOrder: 0,
+		})
+
+		selected, err := conversation.SelectCouncil(candidates, nil)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(selected).To(HaveLen(conversation.CouncilSeats))
+		Expect(selected).NotTo(ContainElement(1))
+	})
 })
