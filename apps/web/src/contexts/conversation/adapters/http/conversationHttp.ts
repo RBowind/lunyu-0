@@ -62,7 +62,8 @@ async function readErrorCode(response: Response): Promise<string | null> {
 
 function mapHttpError(status: number, code: string | null): ConversationError {
   if (status === 401) return new ConversationError('unauthenticated', '需要凭证才能进入对话');
-  if (status === 403 && code === 'GUEST_EXHAUSTED') {
+  // 第 4 次游客开轮返回 429；403 留给尚未升级的服务端。
+  if ((status === 403 || status === 429) && code === 'GUEST_EXHAUSTED') {
     return new ConversationError('guest-exhausted', '免费体验用完了');
   }
   if (status === 404 && code === 'SAGE_OFFLINE') {
