@@ -4,30 +4,20 @@ import logoUrl from '../../../../../../design/source/assets/lunyu-logo.png';
 import { BalanceBadge, GuestBar, useViewer } from '../../account/ui';
 import { isQuotaInsufficient } from '../../account/domain/viewer';
 import { AppBar } from '../../../ui';
-import { pickSagesByIds } from '../domain/directory';
 import { RoundTableCard } from './RoundTableCard';
-import { ROUNDTABLE_SEAT_IDS } from './roundtableSeats';
-import { SageWall } from './SageWall';
+import { pickRoundTableSeats } from './roundtableSeats';
+import { SeaGroups, SeaGroupsLoading } from './SeaGroups';
 import { useSageDirectory } from './useSageDirectory';
 import { lastConversationPath, readLastConversation } from '../../conversation/ui/lastConversation';
 import { TopUpDrawer } from '../../wallet/ui';
 
-const WALL_FIRST_SCREEN = 12;
-const FIRST_SCREEN_SKELETONS = 9;
 const UNAVAILABLE_NOTICE_MS = 2400;
 
 function WallLoading() {
   return (
     <>
       <p className="ly-section__label">智者墙在加载</p>
-      <div className="ly-wall" aria-busy="true">
-        {Array.from({ length: FIRST_SCREEN_SKELETONS }, (_, index) => (
-          <div className="ly-sage" key={index}>
-            <span className="ly-skeleton ly-skeleton--circle is-breathing" />
-            <span className="ly-skeleton ly-skeleton--line ly-skeleton--name" />
-          </div>
-        ))}
-      </div>
+      <SeaGroupsLoading />
     </>
   );
 }
@@ -56,7 +46,6 @@ export function HomePage() {
   const navigate = useNavigate();
   const viewer = useViewer();
   const directory = useSageDirectory();
-  const [expanded, setExpanded] = useState(false);
   const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
   const [topUpOpen, setTopUpOpen] = useState(false);
 
@@ -72,21 +61,16 @@ export function HomePage() {
 
   const data = directory.data;
   const sages = data?.sages ?? [];
-  const seats = pickSagesByIds(sages, ROUNDTABLE_SEAT_IDS);
+  const seats = pickRoundTableSeats(sages);
   const quotaInsufficient = isQuotaInsufficient(viewer);
   const guest = viewer !== null && !viewer.authed ? viewer : null;
   const hasDirectory = data !== undefined && sages.length > 0;
   const stale = directory.isError && sages.length > 0;
   // 没进过聊天就没有上次的会话，这个出口不出现。
   const lastConversation = readLastConversation();
-  const visibleSages = expanded ? sages : sages.slice(0, WALL_FIRST_SCREEN);
 
   const reload = () => {
     void directory.refetch();
-  };
-
-  const toggleExpanded = () => {
-    setExpanded((value) => !value);
   };
 
   const openCompose = () => {
@@ -108,7 +92,7 @@ export function HomePage() {
         <div className="ly-page">
           <section className="ly-home__hero">
             <h1 className="ly-home__title">把最伟大的头脑请到同一张桌前</h1>
-            <p className="ly-home__lede">43 位智者。一对一深聊用来想清楚，多智者同桌用来看全面。</p>
+            <p className="ly-home__lede">54 位智者。一对一深聊用来想清楚，多智者同桌用来看全面。</p>
           </section>
 
           <button
@@ -140,14 +124,7 @@ export function HomePage() {
             {hasDirectory && data !== undefined ? (
               <div className="ly-section__head">
                 <h2 className="ly-section__title">今天想和谁论见</h2>
-                <button
-                  className="ly-section__more"
-                  type="button"
-                  aria-expanded={expanded}
-                  onClick={toggleExpanded}
-                >
-                  {expanded ? '收起' : `全部 ${String(data.total)} 位`}
-                </button>
+                <span className="ly-section__label">共 {String(data.total)} 位</span>
               </div>
             ) : null}
 
@@ -179,7 +156,7 @@ export function HomePage() {
                       </>
                     }
                   />
-                  <SageWall sages={visibleSages} stale onUnavailable={showUnavailable} />
+                  <SeaGroups sages={sages} stale onUnavailable={showUnavailable} />
                 </>
               ) : (
                 <WallNotice
@@ -207,7 +184,7 @@ export function HomePage() {
               />
             ) : null}
 
-            {directory.isSuccess && sages.length > 0 ? <SageWall sages={visibleSages} /> : null}
+            {directory.isSuccess && sages.length > 0 ? <SeaGroups sages={sages} /> : null}
           </section>
 
           <footer className="ly-foot">

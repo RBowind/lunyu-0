@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DirectoryError, type SageDirectoryPort } from '../../app/directory';
 import type { Sage, SageDirectory } from '../../domain/sage';
+import { isSeaGroupKey, type CharacterType, type SeaGroupKey } from '../../domain/seaGroups';
 import { HttpError, type HttpClient } from '../../../../platform/http';
 
 const sageDtoSchema = z.object({
@@ -12,6 +13,8 @@ const sageDtoSchema = z.object({
   welcome: z.string(),
   questions: z.array(z.string()).length(3),
   status: z.enum(['online', 'offline']),
+  seaGroup: z.string().optional(),
+  characterType: z.enum(['human', 'original']).optional(),
 });
 
 const directoryDtoSchema = z.object({
@@ -22,6 +25,10 @@ const directoryDtoSchema = z.object({
 type SageDto = z.infer<typeof sageDtoSchema>;
 
 function toSage(dto: SageDto): Sage {
+  const seaGroup: SeaGroupKey = isSeaGroupKey(dto.seaGroup) ? dto.seaGroup : 'human_sages';
+  const characterType: CharacterType =
+    dto.characterType ?? (seaGroup === 'human_sages' ? 'human' : 'original');
+
   return {
     id: dto.id,
     name: dto.name,
@@ -31,6 +38,8 @@ function toSage(dto: SageDto): Sage {
     welcome: dto.welcome,
     questions: dto.questions,
     status: dto.status,
+    seaGroup,
+    characterType,
   };
 }
 
