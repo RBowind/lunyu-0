@@ -1,0 +1,85 @@
+name: lunyu
+
+services:
+  db:
+    image: postgres:19-alpine
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_DB: lunyu
+      POSTGRES_USER: lunyu
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - max_connections=20
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lunyu -d lunyu"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+    networks:
+      - internal
+
+  api:
+    image: ghcr.io/rbowind/lunyu-api:${IMAGE_TAG}
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      LUNYU_HTTP_ADDR: 0.0.0.0:8080
+      LUNYU_AUTO_MIGRATE: "false"
+      LUNYU_LLM: fake
+      LUNYU_DATABASE_URL: postgres://lunyu:${POSTGRES_PASSWORD}@db:5432/lunyu?sslmode=disable
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "8080"
+    networks:
+      - internal
+
+  web:
+    image: ghcr.io/rbowind/lunyu-web:${IMAGE_TAG}
+    restart: unless-stopped
+    mem_limit: 128m
+    environment:
+      LUNYU_API_UPSTREAM: http://api:8080
+    depends_on:
+      api:
+        condition: service_started
+    expose:
+      - "80"
+    networks:
+      - internal
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    mem_limit: 128m
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+    networks:
+      - internal
+
+networks:
+  internal:
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

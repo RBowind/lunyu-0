@@ -55,6 +55,7 @@ type Server struct {
 	codes         *CodeUseCases
 	redeemLimiter *RedeemLimiter
 	logger        *slog.Logger
+	alerts        *AlertNotifier
 }
 
 // NewServer 装配目录接口。
@@ -93,6 +94,12 @@ func NewServerWithAccounts(
 	}
 }
 
+// WithAlerts 装上 5xx 告警中间件。
+func (s *Server) WithAlerts(notifier *AlertNotifier) *Server {
+	s.alerts = notifier
+	return s
+}
+
 // Handler 返回带请求标识与访问日志的完整路由。
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -116,9 +123,14 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("POST /api/v1/codes/redeem", s.redeemCode)
 	}
 	mux.HandleFunc("GET /api/health", s.health)
+	mux.HandleFunc("GET /healthz", s.liveness)
 	mux.HandleFunc("GET /livez", s.liveness)
 	mux.HandleFunc("GET /readyz", s.readiness)
-	return s.withRequestID(s.withAccessLog(mux))
+	var handler http.Handler = mux
+	if s.alerts != nil {
+		handler = s.alerts.Middleware(handler)
+	}
+	return s.withRequestID(s.withAccessLog(handler))
 }
 
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {

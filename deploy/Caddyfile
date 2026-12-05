@@ -1,0 +1,10 @@
+{$SITE_ADDRESS} {
+	encode gzip zstd
+
+	log {
+		output stdout
+		format console
+	}
+
+	reverse_proxy web:80
+}
