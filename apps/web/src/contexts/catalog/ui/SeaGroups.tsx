@@ -25,6 +25,7 @@ function SeaGroupHead({ group }: { group: SeaGroup }) {
         {group.labelEn}
       </span>
       <p className="ly-sea-group__description">{group.description}</p>
+      <span className="ly-sea-group__count">{group.seats} 位</span>
     </header>
   );
 }

@@ -119,6 +119,7 @@ node tools/gate.mjs
 ## 本地一条命令
 
 ```sh
+make dev        # 起库、起服务端（假模型）、起客户端；客户端在 http://127.0.0.1:5173
 make ci        # gate + web + web-security + api 检查 + 集成测试 + 变异测试 + e2e smoke
 make web       # 客户端类型检查、lint、格式、覆盖率、构建与体积预算
 make web-security  # 前端 gitleaks 与生产依赖审计
