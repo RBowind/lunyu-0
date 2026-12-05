@@ -81,6 +81,7 @@ update sages set status = 'offline'
 where id not in (4, 3, 60, 1, 5, 2, 41, 55, 25, 15, 6, 13, 56, 50, 47, 46, 23, 42, 20, 40, 53, 54, 37, 36, 27, 49, 48, 26, 24, 32, 17, 38, 35, 34, 33, 18, 16, 30, 58, 52, 31, 57, 39, 22, 29, 28, 14, 64, 51, 19, 45, 44, 43, 65);
 
 -- 旧群聊阵容补齐到八海各一位；已有八席的会话不动。
+alter table conversations drop constraint if exists ck_conversations_seats;
 update conversations
 set seats = (
   select array_agg(id order by sort_order, id)
@@ -94,5 +95,4 @@ set seats = (
 )
 where kind = 'group' and cardinality(seats) <> 8;
 
-alter table conversations drop constraint if exists ck_conversations_seats;
 alter table conversations add constraint ck_conversations_seats check (seats is null or cardinality(seats) = 8);

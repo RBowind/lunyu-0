@@ -22,16 +22,9 @@ import type { StreamEvent } from '../domain/streamEvent';
 const directory = createDirectoryPayload();
 const topic = '一个人怎样才算真的把一件事想清楚了？';
 const GROUP_IDS: readonly number[] = [3, 4, 1, 6, 15, 2, 5, 55];
-const GROUP_NAMES: readonly string[] = [
-  '孔子',
-  '老子',
-  '苏格拉底',
-  '庄子',
-  '王阳明',
-  '亚里士多德',
-  '柏拉图',
-  '尼采',
-];
+const GROUP_NAMES: readonly string[] = GROUP_IDS.map(
+  (id) => directory.items.find((item) => item.id === id)?.name ?? '',
+);
 const GROUP_ANSWERS = GROUP_NAMES.map((name) => `${name}说`);
 
 const GUEST_VIEWER: Viewer = {

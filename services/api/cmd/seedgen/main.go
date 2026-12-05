@@ -148,6 +148,7 @@ func buildUp(sages []sourceSage) string {
 	up.WriteString("update sages set status = 'offline'\n")
 	up.WriteString("where id not in (" + ids(sages) + ");\n\n")
 	up.WriteString("-- 旧群聊阵容补齐到八海各一位；已有八席的会话不动。\n")
+	up.WriteString("alter table conversations drop constraint if exists ck_conversations_seats;\n")
 	up.WriteString("update conversations\n")
 	up.WriteString("set seats = (\n")
 	up.WriteString("  select array_agg(id order by sort_order, id)\n")
@@ -160,7 +161,6 @@ func buildUp(sages []sourceSage) string {
 	up.WriteString("  ) picked\n")
 	up.WriteString(")\n")
 	up.WriteString("where kind = 'group' and cardinality(seats) <> 8;\n\n")
-	up.WriteString("alter table conversations drop constraint if exists ck_conversations_seats;\n")
 	up.WriteString("alter table conversations add constraint ck_conversations_seats check (seats is null or cardinality(seats) = 8);\n")
 	return up.String()
 }

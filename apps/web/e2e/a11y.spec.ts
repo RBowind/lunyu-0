@@ -100,7 +100,7 @@ test('群聊 500 条主态与点名浮层：阵容、说话状态、浮层文字
   }, guestId);
   const { conversationId } = seedGroupHistory({ kind: 'guest', key: guestId });
   await page.goto('/group/' + conversationId);
-  await expect(page.locator('.ly-roster__count')).toHaveText(/阵容 5 位/);
+  await expect(page.locator('.ly-roster__count')).toHaveText(/阵容 8 位/);
   await expect(page.locator('.ly-thread__card')).toContainText('今天的问题');
   await expect(page.locator('.ly-turn').first()).toBeVisible();
 
