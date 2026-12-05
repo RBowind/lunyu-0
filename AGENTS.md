@@ -106,7 +106,7 @@ docker build -f apps/web/Dockerfile -t lunyu-web:local .
 - 在 `prd.md` 里写接口、表结构、字段名。那是行为规格与契约的位置。
 - 引入第三种信号色相。
 - 使用禁用叫法：角色、人物、AI、bot、token、点数、积分、充值、用户。
-- 把 48 位或 52 位写进任何新的文案。
+- 把 43 位、3–7 位、48 位或 52 位写进任何新的文案；智者总数 54，群聊固定 8 席。
 
 ## Agent skills
 
