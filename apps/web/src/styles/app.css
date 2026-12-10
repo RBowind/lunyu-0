@@ -1,0 +1,332 @@
+@layer reset, base, tokens, components, utilities;
+
+@import '../../../../design/source/tokens.css' layer(tokens);
+@import '../../../../design/source/components.css' layer(components);
+@import '../../../../design/source/prototype.css' layer(components);
+
+@layer utilities {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  #root {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .app {
+    height: 100dvh;
+  }
+
+  .scroll {
+    padding: 0;
+    gap: 0;
+  }
+
+  .ly-appbar__logo {
+    display: block;
+  }
+
+  .ly-sage__portrait {
+    display: block;
+  }
+
+  a.ly-sage {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /* 加载态标题与骨架姓名行沿用设计源的内联值，未收口进令牌。 */
+  .ly-section__label {
+    margin: 0 0 var(--space-3);
+    font-size: var(--text-caption);
+    color: var(--color-ink-muted);
+  }
+
+  .ly-skeleton--name {
+    width: 56px;
+  }
+
+  /* 资料浮层：设计源没有这一态（prd.md 登记为缺口），沿用对话框与控件令牌。 */
+  .ly-profile {
+    margin-top: var(--space-4);
+  }
+
+  .ly-profile__label {
+    margin: 0 0 var(--space-2);
+    font-size: var(--text-caption);
+    color: var(--color-ink-muted);
+  }
+
+  .ly-profile__field {
+    width: 100%;
+    min-height: var(--touch-min);
+    padding: var(--space-2) var(--space-4);
+    border: var(--border-hairline) solid var(--color-line);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    font: inherit;
+    font-size: var(--text-body-1);
+    color: var(--color-ink);
+  }
+
+  .ly-profile__field:focus {
+    outline: none;
+    border-color: color-mix(in srgb, var(--color-ink) 26%, var(--color-line));
+  }
+
+  .ly-profile__counter {
+    margin: var(--space-2) 0 0;
+    text-align: right;
+    font-size: var(--text-micro);
+    color: var(--color-ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ly-profile__marks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .ly-profile__mark {
+    min-width: var(--touch-min);
+    min-height: var(--touch-min);
+    padding: 0 var(--space-4);
+    border: var(--border-hairline) solid var(--color-line);
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+    font: inherit;
+    font-size: var(--text-body-1);
+    color: var(--color-ink);
+    cursor: pointer;
+  }
+
+  .ly-profile__mark[aria-checked='true'] {
+    border-color: var(--color-accent-2);
+    color: var(--color-accent-2);
+  }
+
+  .ly-profile__hint {
+    margin: var(--space-4) 0 0;
+    font-size: var(--text-caption);
+    color: var(--color-accent);
+    text-align: center;
+  }
+
+  /* 鱼元不足一条：输入位转虚线，主行动变补额；补额抽屉归议题 16，这里只有入口。 */
+  .ly-composer.is-dashed .ly-composer__note {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    min-height: var(--touch-min);
+    margin: 0;
+    padding: 0 var(--space-4);
+    border: var(--border-hairline) dashed var(--color-accent-line);
+    border-radius: var(--radius-control);
+    background: var(--color-accent-soft);
+    font-size: var(--text-body-2);
+    color: var(--color-ink);
+  }
+
+  /* 点名浮层：设计源有入口（输入位旁的 @ 按钮）；8 位在 390 宽下排成两行。 */
+  .ly-mention__wall {
+    grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+    margin-top: var(--space-4);
+  }
+
+  /* 阵容条在 390 宽下把来源说明放到第二行；8 个头像与计数不挤出右边界。 */
+  .ly-roster {
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+  }
+
+  .ly-roster__source {
+    flex-basis: 100%;
+    font-size: var(--text-micro);
+    line-height: var(--leading-micro);
+    color: var(--color-ink-muted);
+  }
+
+  /* 往顶部翻页的入口与进度：键盘、读屏与触屏都能用同一枚按钮。 */
+  .ly-thread__earlier {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--page-padding-x) 0;
+  }
+
+  .ly-thread__earlier-hint {
+    margin: 0;
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--color-ink-muted);
+  }
+
+  /* 焦点环：组件库只给了 .btn 与 .composer-field，产品层组件统一补 2px 蓝环。
+     输入框在组件层用 :focus 写了 outline:none，utilities 层后到，按同特异性覆盖。 */
+  :focus-visible {
+    outline: var(--border-emphasis) solid var(--color-accent-2);
+    outline-offset: 2px;
+  }
+
+  .ly-composer__field:focus-visible,
+  .ly-topic__field:focus-visible,
+  .ly-sheet__field:focus-visible,
+  .ly-profile__field:focus-visible {
+    outline: var(--border-emphasis) solid var(--color-accent-2);
+    outline-offset: 2px;
+  }
+
+  /* 次级墨压在淡红底或 3% 墨底上只有 4.25:1 / 4.06:1；本色加深到 65% 墨，不换色相。 */
+  .ly-guestbar,
+  .ly-ask.is-dashed {
+    color: color-mix(in srgb, var(--color-ink) 65%, var(--color-bg));
+  }
+
+  /* 警示红压在 6% 红底上只有 4.13:1；文字与单位加深，保留淡红底。 */
+  .ly-balance.is-low,
+  .ly-balance.is-low .ly-balance__unit {
+    color: color-mix(in srgb, var(--color-accent) 85%, var(--color-ink));
+  }
+
+  /* 认领失败的提示条：贴视口底部，不挡住输入位，也不挤占页面布局。 */
+  .ly-claimbar {
+    position: fixed;
+    left: 50%;
+    bottom: calc(var(--space-8) + var(--safe-bottom));
+    transform: translateX(-50%);
+    z-index: var(--z-toast);
+    width: max-content;
+    max-width: calc(100% - var(--space-8));
+    margin: 0;
+    background: var(--color-surface);
+    box-shadow: var(--shadow-toast);
+  }
+
+  /* 登录是文字按钮，宽度只有 26px；补到 44×44 触控下限并居中。 */
+  .ly-link {
+    min-width: var(--touch-min);
+    justify-content: center;
+  }
+
+  /* 断流行内按钮在组件层被压到 36 高，补回触控下限。 */
+  .ly-inline .ly-btn {
+    min-height: var(--touch-min);
+  }
+
+  /* 键盘 Tab 到墙的最后一排时，浏览器会把条目贴到视口底边，2px 环会被裁掉 4px；
+     留 8px 滚动余量，焦点环整圈可见。 */
+  .ly-sage {
+    scroll-margin-block: var(--space-2);
+  }
+
+  /* 首页九组：组头一行，移动端简介截断，桌面补上英文名。 */
+  .ly-sea-group + .ly-sea-group,
+  .ly-sea-divider + .ly-sea-group {
+    margin-top: var(--space-8);
+  }
+
+  .ly-sea-group__head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    margin-bottom: var(--space-4);
+    white-space: nowrap;
+  }
+
+  .ly-sea-group__badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--color-accent-2-soft);
+    color: var(--color-accent-2);
+    font-size: var(--text-micro);
+    font-weight: var(--weight-semibold);
+  }
+
+  .ly-sea-group__title {
+    flex: none;
+    margin: 0;
+    font-size: var(--text-body-1);
+    line-height: var(--leading-body-1);
+    font-weight: var(--weight-semibold);
+    color: var(--color-ink);
+  }
+
+  .ly-sea-group__label-en {
+    display: none;
+    flex: none;
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    color: var(--color-ink-muted);
+  }
+
+  .ly-sea-group__description {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: var(--color-ink-muted);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    text-overflow: ellipsis;
+  }
+
+  .ly-sea-group__count {
+    flex: none;
+    color: var(--color-ink-muted);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+  }
+
+  .ly-sea-group__empty {
+    margin: 0;
+    padding: var(--space-5) var(--space-4);
+    border: var(--border-hairline) dashed var(--color-line);
+    border-radius: var(--radius-control);
+    color: var(--color-ink-muted);
+    font-size: var(--text-caption);
+    line-height: var(--leading-caption);
+    text-align: center;
+  }
+
+  .ly-sea-divider {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: var(--space-10);
+    color: var(--color-ink-muted);
+    font-size: var(--text-caption);
+    letter-spacing: 0.08em;
+  }
+
+  .ly-sea-divider::before,
+  .ly-sea-divider::after {
+    content: '';
+    flex: 1;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--gradient-brand);
+  }
+
+  @media (min-width: 768px) {
+    .ly-sea-group__label-en {
+      display: inline;
+    }
+  }
+
+  /* 选中的头像标记原来只换颜色；加勾选符号，让状态不只靠颜色。 */
+  .ly-profile__mark[aria-checked='true']::after {
+    content: ' ✓';
+    font-weight: var(--weight-semibold);
+  }
+}

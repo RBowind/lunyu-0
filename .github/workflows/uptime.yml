@@ -1,0 +1,137 @@
+name: Uptime
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: uptime
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PROD_URL: ${{ vars.PROD_URL }}
+      SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE_TITLE: "[uptime] 论鱼 demo 不可用"
+      ISSUE_LABEL: ops
+    steps:
+      - name: Read PROD_URL
+        id: url
+        run: |
+          if [ -z "${PROD_URL:-}" ]; then
+            echo "PROD_URL is not set; skipping uptime check"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check health
+        id: check
+        if: steps.url.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          set -uo pipefail
+          url="${PROD_URL%/}/healthz"
+          code=$(curl -sS -L --max-time 15 --retry 2 --retry-delay 2 --retry-all-errors \
+            -o /tmp/uptime-body -w '%{http_code}' "$url" || true)
+          body=$(head -c 300 /tmp/uptime-body 2>/dev/null || true)
+          if [ "$code" = "200" ] && grep -q '"status"[[:space:]]*:[[:space:]]*"ok"' <<<"$body"; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+            echo "true" > /tmp/uptime-ok
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "false" > /tmp/uptime-ok
+            echo "${code:-000}" > /tmp/uptime-code
+            printf '%s' "$body" > /tmp/uptime-body
+          fi
+
+      - name: Open or update issue
+        id: issue
+        if: ${{ !cancelled() && steps.url.outputs.enabled == 'true' && steps.check.outputs.ok != 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          code=$(cat /tmp/uptime-code 2>/dev/null || echo unknown)
+          gh label create "$ISSUE_LABEL" --color B60205 --description "运行告警" --force >/dev/null 2>&1 || true
+          number=$(gh issue list --state open --label "$ISSUE_LABEL" --limit 100 --json number,title |
+            jq -r --arg title "$ISSUE_TITLE" '[.[] | select(.title == $title)][0].number // empty')
+          {
+            echo "## 运行检查失败"
+            echo
+            echo "- 检查地址: \`${PROD_URL%/}/healthz\`"
+            echo "- 状态码: \`$code\`"
+            echo "- 时间: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+            echo "- 工作流: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo
+            echo '```'
+            head -c 300 /tmp/uptime-body 2>/dev/null || true
+            echo
+            echo '```'
+          } > /tmp/uptime-issue.md
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file /tmp/uptime-issue.md
+            echo "created=false" >> "$GITHUB_OUTPUT"
+            echo "number=$number" >> "$GITHUB_OUTPUT"
+          else
+            url=$(gh issue create --title "$ISSUE_TITLE" --body-file /tmp/uptime-issue.md \
+              --label "$ISSUE_LABEL" --assignee "${{ github.repository_owner }}")
+            echo "created=true" >> "$GITHUB_OUTPUT"
+            echo "url=$url" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Notify Slack of outage
+        if: ${{ !cancelled() && steps.check.outputs.ok != 'true' && steps.issue.outputs.created == 'true' }}
+        shell: bash
+        run: |
+          if [ -z "${SLACK_ALERT_WEBHOOK:-}" ]; then
+            exit 0
+          fi
+          code=$(cat /tmp/uptime-code 2>/dev/null || echo unknown)
+          message="论鱼 demo 运行检查失败：${PROD_URL%/}/healthz 返回 ${code}。${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          payload=$(jq -n --arg text "$message" '{text: $text}')
+          if ! curl -fsS -X POST -H 'Content-Type: application/json' --data "$payload" \
+            "$SLACK_ALERT_WEBHOOK" >/dev/null 2>&1; then
+            echo "::warning::Slack notification failed"
+          fi
+
+      - name: Close recovered issue
+        id: recovery
+        if: ${{ !cancelled() && steps.check.outputs.ok == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          number=$(gh issue list --state open --label "$ISSUE_LABEL" --limit 100 --json number,title |
+            jq -r --arg title "$ISSUE_TITLE" '[.[] | select(.title == $title)][0].number // empty')
+          if [ -z "$number" ]; then
+            echo "recovered=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh issue comment "$number" --body "运行检查已恢复：${PROD_URL%/}/healthz 返回 200。"
+          gh issue close "$number"
+          echo "recovered=true" >> "$GITHUB_OUTPUT"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+      - name: Notify Slack of recovery
+        if: steps.recovery.outputs.recovered == 'true'
+        shell: bash
+        run: |
+          if [ -z "${SLACK_ALERT_WEBHOOK:-}" ]; then
+            exit 0
+          fi
+          message="论鱼 demo 运行检查已恢复：${PROD_URL%/}/healthz 返回 200。"
+          payload=$(jq -n --arg text "$message" '{text: $text}')
+          if ! curl -fsS -X POST -H 'Content-Type: application/json' --data "$payload" \
+            "$SLACK_ALERT_WEBHOOK" >/dev/null 2>&1; then
+            echo "::warning::Slack notification failed"
+          fi

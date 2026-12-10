@@ -1,0 +1,32 @@
+{
+  "name": "lunyu-0",
+  "private": true,
+  "version": "0.0.0",
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "node": ">=26.0.0",
+    "pnpm": ">=12.25.1"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @lunyu/web dev",
+    "build": "pnpm --filter @lunyu/web build",
+    "build:web": "pnpm --filter @lunyu/web build",
+    "build:api": "cd services/api && go build -o lunyu-api ./cmd/lunyu-api",
+    "test": "pnpm --filter @lunyu/web test",
+    "test:api": "sh tools/test-go-unit.sh",
+    "typecheck": "pnpm --filter @lunyu/web typecheck",
+    "typecheck:node": "pnpm --filter @lunyu/web typecheck:node",
+    "typecheck:e2e": "pnpm --filter @lunyu/web typecheck:e2e",
+    "lint": "pnpm --filter @lunyu/web lint",
+    "lint:api": "cd services/api && test -z \"$(gofmt -l .)\" && go vet ./...",
+    "format": "pnpm --filter @lunyu/web format",
+    "test:coverage": "pnpm --filter @lunyu/web test:coverage",
+    "coverage": "pnpm test:coverage && pnpm coverage:api",
+    "coverage:api": "sh tools/check-go-coverage.sh",
+    "e2e": "pnpm --filter @lunyu/web e2e",
+    "e2e:smoke": "pnpm --filter @lunyu/web e2e:smoke",
+    "e2e:visual": "pnpm --filter @lunyu/web e2e:visual",
+    "e2e:perf": "pnpm --filter @lunyu/web e2e:perf",
+    "e2e:a11y": "pnpm --filter @lunyu/web exec playwright test e2e/a11y.spec.ts"
+  }
+}

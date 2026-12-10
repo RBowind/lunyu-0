@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S02.5 私聊 · 鱼元不足</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css">
+<link rel="stylesheet" href="../app.css">
+<link rel="stylesheet" href="../prototype.css">
+<style>
+/* 导出页专用：浮层收进画框；滚动容器交给内层页面自己留白 */
+.frame .od-dialog { position: absolute; }
+.frame .scroll[data-export-scroll] { padding: 0; gap: 0; }
+</style>
+</head>
+<body>
+<div class="doc">
+  <div class="doc-caption"><b>S02.5 · 私聊</b><span>鱼元不足</span></div>
+  <div class="frame">
+<div class="app" id="app"><header class="ly-appbar"><button class="ly-appbar__back" type="button" data-action="back" aria-label="返回"><svg class="od-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M12.5 4.5 7 10l5.5 5.5"></path></svg></button><h2 class="ly-appbar__title">孔子</h2><span class="ly-appbar__slot"><span class="ly-balance is-low"><span>20</span><span class="ly-balance__unit">鱼元</span></span></span></header><div class="scroll" data-export-scroll=""><div class="ly-thread"><div class="ly-mine"><div class="ly-mine__bubble">一个人怎样才算真的把一件事想清楚了？</div></div><article class="ly-turn"><div class="ly-turn__head"><img class="ly-turn__portrait" src="../assets/portraits/sage-3.webp" alt="孔子" width="76" height="76" loading="lazy"><span class="ly-turn__name">孔子</span><span class="ly-turn__life">前551 — 前479</span><span class="ly-turn__state"></span></div><div class="ly-turn__body">先说第一层：判断力不是天赋，是练出来的。你每一次认真追问，都在磨它。
+
+再说第二层：别急着要一个标准答案。先看看问题本身。它从哪里来，你怕的是什么，你要的又是什么。
+
+最后一层：把想清楚的拿去做，事上磨。</div></article></div></div><div class="ly-composer"><div class="ly-composer__row"><textarea class="ly-composer__field" id="ly-input" rows="1" maxlength="1000" placeholder="说点什么" aria-label="发送"></textarea><button class="ly-iconbtn ly-iconbtn--send" type="button" data-action="send-single" aria-label="发送"><svg class="od-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 16.5v-13M5.5 8 10 3.5 14.5 8"></path></svg></button></div></div></div>
+<dialog class="od-dialog od-dialog--modal" id="dlg-modal" aria-label="弹窗" open="">
+  <div class="backdrop" data-action="close-modal"></div>
+  <div class="modal-card" id="modal-body"><h2 class="ly-modal__title">鱼元余额不足</h2><p class="ly-modal__text">这一轮已经停下，上面写出来的内容不会丢。用邀请码或兑换码补额后可以接着聊。</p><div class="ly-modal__actions"><button class="ly-btn ly-btn--primary" type="button" data-action="low-topup">去补额</button><button class="ly-btn ly-btn--quiet" type="button" data-action="close-modal">我知道了</button></div></div>
+</dialog>
+  </div>
+</div>
+</body>
+</html>

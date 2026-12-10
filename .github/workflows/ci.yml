@@ -1,0 +1,373 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      web: ${{ steps.filter.outputs.web }}
+      web_security: ${{ steps.filter.outputs.web_security }}
+      api: ${{ steps.filter.outputs.api }}
+      api_lint: ${{ steps.filter.outputs.api_lint }}
+      api_security: ${{ steps.filter.outputs.api_security }}
+      api_integration: ${{ steps.filter.outputs.api_integration }}
+      api_mutation: ${{ steps.filter.outputs.api_mutation }}
+      e2e_smoke: ${{ steps.filter.outputs.e2e_smoke }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            web:
+              - 'apps/web/**'
+              - 'design/source/**'
+              - 'packages/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - '.node-version'
+              - '.prettierrc.json'
+              - '.prettierignore'
+            web_security:
+              - 'apps/web/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - '.node-version'
+            api:
+              - 'services/api/**'
+              - 'go.work'
+            api_lint:
+              - 'services/api/**'
+              - 'go.work'
+            api_security:
+              - 'services/api/**'
+              - 'go.work'
+            api_integration:
+              - 'services/api/**'
+              - 'go.work'
+            api_mutation:
+              - 'services/api/**'
+              - 'go.work'
+            e2e_smoke:
+              - 'apps/web/**'
+              - 'design/source/**'
+              - 'packages/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'services/api/**'
+              - 'go.work'
+
+  web:
+    name: web
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: node --version && pnpm --version
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @lunyu/web typecheck
+      - run: pnpm --filter @lunyu/web typecheck:node
+      - run: pnpm --filter @lunyu/web typecheck:e2e
+      - run: pnpm --filter @lunyu/web lint
+      - run: pnpm --filter @lunyu/web format
+      - run: pnpm --filter @lunyu/web test:coverage
+      - run: pnpm --filter @lunyu/web build
+      - run: pnpm --filter @lunyu/web size
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-coverage
+          path: apps/web/coverage
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+          retention-days: 7
+
+  web-security:
+    name: web-security
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.web_security == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/api/go.mod
+          cache: true
+          cache-dependency-path: services/api/go.sum
+      - name: gitleaks
+        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir apps/web --no-banner --redact --exit-code 1
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm audit --prod --audit-level high
+
+  api:
+    name: api
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/api/go.mod
+          cache: true
+          cache-dependency-path: services/api/go.sum
+      - name: gofmt
+        working-directory: services/api
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            printf '%s\n' "$unformatted"
+            exit 1
+          fi
+      - run: go vet ./...
+        working-directory: services/api
+      - run: sh tools/test-go-unit.sh
+      - run: go build -o lunyu-api ./cmd/lunyu-api
+        working-directory: services/api
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lunyu-api
+          path: services/api/lunyu-api
+          retention-days: 7
+
+  api-lint:
+    name: api-lint
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.api_lint == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/api/go.mod
+          cache: true
+          cache-dependency-path: services/api/go.sum
+      - uses: golangci/golangci-lint-action@v9.3.0
+        with:
+          version: v2.14.0
+          working-directory: services/api
+          args: --timeout=5m
+
+  api-security:
+    name: api-security
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.api_security == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/api/go.mod
+          cache: true
+          cache-dependency-path: services/api/go.sum
+      - name: gitleaks
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          "$(go env GOPATH)/bin/gitleaks" dir . --no-banner --redact --exit-code 1
+      - name: govulncheck
+        working-directory: services/api
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
+      - name: gosec
+        working-directory: services/api
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+          "$(go env GOPATH)/bin/gosec" -fmt=sarif -out=gosec.sarif ./...
+      # best-effort：private 仓库未启用 GHAS 时上传会失败，不阻断 job；gosec 退出码仍决定门禁。
+      - name: upload gosec SARIF (best-effort)
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: services/api/gosec.sarif
+
+  api-integration:
+    name: api-integration
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.api_integration == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: born
+          POSTGRES_DB: lunyu_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U born -d lunyu_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://born@127.0.0.1:5432/lunyu_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/api/go.mod
+          cache: true
+          cache-dependency-path: services/api/go.sum
+      - name: test with coverage
+        run: sh tools/check-go-coverage.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api-coverage
+          path: |
+            services/api/coverage.out
+            services/api/coverage.html
+          if-no-files-found: error
+          retention-days: 7
+
+  api-mutation:
+    name: api-mutation
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.api_mutation == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/api/go.mod
+          cache: true
+          cache-dependency-path: services/api/go.sum
+      - name: install gremlins
+        run: |
+          go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: mutation test
+        run: sh tools/check-go-mutation.sh
+      - name: verify mutation restored source
+        run: git diff --exit-code
+
+  e2e-smoke:
+    name: e2e-smoke
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.e2e_smoke == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: born
+          POSTGRES_DB: lunyu_e2e
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U born -d lunyu_e2e"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      LUNYU_E2E_DATABASE_URL: postgres://born@127.0.0.1:5432/lunyu_e2e?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/api/go.mod
+          cache: true
+          cache-dependency-path: services/api/go.sum
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+      - run: pnpm --filter @lunyu/web exec playwright install --with-deps chromium
+      - name: e2e smoke
+        env:
+          LUNYU_E2E_DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: pnpm --filter @lunyu/web e2e:smoke
+
+  web-ci:
+    name: web-ci
+    needs:
+      - changes
+      - web
+      - web-security
+      - e2e-smoke
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every frontend job
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+
+  ci:
+    name: ci
+    if: always()
+    needs:
+      - changes
+      - web-ci
+      - api
+      - api-lint
+      - api-security
+      - api-integration
+      - api-mutation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every needed job
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

@@ -1,0 +1,5 @@
+interface:
+  display_name: "PRD Write"
+  short_description: "Write a PRD with judgeable acceptance criteria"
+policy:
+  allow_implicit_invocation: false

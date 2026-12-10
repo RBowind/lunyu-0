@@ -1,0 +1,17 @@
+.git
+.github
+node_modules
+**/node_modules
+**/dist
+**/coverage
+**/coverage.out
+**/playwright-report
+**/test-results
+**/e2e/artifacts
+services/api/lunyu-api
+design/baseline
+design/screens.md
+docs
+.scratch
+*.log
+.DS_Store

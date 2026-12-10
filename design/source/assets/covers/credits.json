@@ -1,0 +1,86 @@
+{
+ "generatedAt": "2026-11-29",
+ "source": "lunyu-x / lunyu.chat featured covers",
+ "items": [
+  {
+   "id": "dongfang-sanzhe",
+   "file": "assets/covers/dongfang-sanzhe.jpg",
+   "source": "https://lunyu.chat/featured/dongfang-sanzhe_w1280.webp"
+  },
+  {
+   "id": "ru-dao",
+   "file": "assets/covers/ru-dao.jpg",
+   "source": "https://lunyu.chat/featured/ru-dao_w1280.webp"
+  },
+  {
+   "id": "xinxue-xiaoyao",
+   "file": "assets/covers/xinxue-xiaoyao.jpg",
+   "source": "https://lunyu.chat/featured/xin-dao_w1280.webp"
+  },
+  {
+   "id": "ru-shi-dao",
+   "file": "assets/covers/ru-shi-dao.jpg",
+   "source": "https://lunyu.chat/featured/ru-shi-dao_w1280.webp"
+  },
+  {
+   "id": "yadian-xueyuan",
+   "file": "assets/covers/yadian-xueyuan.jpg",
+   "source": "https://lunyu.chat/featured/athens_w1280.webp"
+  },
+  {
+   "id": "qimeng-zhiguang",
+   "file": "assets/covers/qimeng-zhiguang.jpg",
+   "source": "https://lunyu.chat/featured/enlightenment_w1280.webp"
+  },
+  {
+   "id": "xiandaixing-fansi",
+   "file": "assets/covers/xiandaixing-fansi.jpg",
+   "source": "https://lunyu.chat/featured/xiandaixing_w1280.webp"
+  },
+  {
+   "id": "diwang-ce",
+   "file": "assets/covers/diwang-ce.jpg",
+   "source": "https://lunyu.chat/featured/kings_w1280.webp"
+  },
+  {
+   "id": "junshi-lianmeng",
+   "file": "assets/covers/junshi-lianmeng.jpg",
+   "source": "https://lunyu.chat/featured/strategists_w1280.webp"
+  },
+  {
+   "id": "shijiu",
+   "file": "assets/covers/shijiu.jpg",
+   "source": "https://lunyu.chat/featured/literature_w1280.webp"
+  },
+  {
+   "id": "shiren-zheren",
+   "file": "assets/covers/shiren-zheren.jpg",
+   "source": "https://lunyu.chat/featured/poet-philosopher_w1280.webp"
+  },
+  {
+   "id": "wuli-dabaozha",
+   "file": "assets/covers/wuli-dabaozha.jpg",
+   "source": "https://lunyu.chat/featured/physics_w1280.webp"
+  },
+  {
+   "id": "gaibian-shijie",
+   "file": "assets/covers/gaibian-shijie.jpg",
+   "source": "https://lunyu.chat/featured/innovators_w1280.webp"
+  },
+  {
+   "id": "touzi-dashi",
+   "file": "assets/covers/touzi-dashi.jpg",
+   "source": "https://lunyu.chat/featured/investors_w1280.webp"
+  },
+  {
+   "id": "qiyejia",
+   "file": "assets/covers/qiyejia.jpg",
+   "source": "https://lunyu.chat/featured/entrepreneurs_w1280.webp"
+  },
+  {
+   "id": "zhouxin-shidai",
+   "file": "assets/covers/zhouxin-shidai.jpg",
+   "source": "https://lunyu.chat/featured/zhouxin-shidai_w1280.webp"
+  }
+ ]
+}
